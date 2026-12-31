@@ -160,6 +160,7 @@ export const api = {
     authUsername?: string;
     authPassword?: string;
     hiddenInstances?: string[];
+    instanceOrder?: string[];
   }) =>
     apiFetch<{
       settings: import('./types').PublicSettings;

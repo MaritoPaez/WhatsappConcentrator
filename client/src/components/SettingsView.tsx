@@ -3,9 +3,12 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   EyeOff,
+  GripVertical,
   ListChecks,
   Plug,
   Save,
@@ -50,6 +53,8 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
 
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
   useEffect(() => {
     void api
@@ -94,6 +99,22 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
     );
   }
 
+  function moveInstance(fromIndex: number, toIndex: number) {
+    if (
+      fromIndex === toIndex ||
+      toIndex < 0 ||
+      toIndex >= allInstances.length
+    ) {
+      return;
+    }
+    setAllInstances((prev) => {
+      const next = [...prev];
+      const [moved] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, moved);
+      return next;
+    });
+  }
+
   async function handleTestConnection() {
     setTesting(true);
     setTestResult(null);
@@ -134,6 +155,7 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
           authUsername: authUsername.trim(),
           authPassword: authPassword || undefined,
           hiddenInstances,
+          instanceOrder: allInstances.map((i) => i.name),
         });
 
       setSettings(updated);
@@ -358,17 +380,17 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
           )}
         </article>
 
-        {/* Card 2: Visible Instances Checklist */}
+        {/* Card 2: Visible Instances & Ordering */}
         {allInstances.length > 0 && (
           <article className="settings-card">
             <div className="settings-card-header">
               <ListChecks size={18} color="var(--accent-text)" />
               <div>
-                <h2>Instancias visibles</h2>
+                <h2>Instancias visibles y orden</h2>
                 <p>
-                  Destildá las líneas que no te interese monitorear para
-                  ocultarlas del rail lateral, el panel de salud y la bandeja
-                  unificada.
+                  Destildá las líneas que no quieras ver y arrastralas (o usá
+                  las flechas) para elegir el orden en la barra lateral y los
+                  atajos <code>Ctrl+1..9</code>.
                 </p>
               </div>
             </div>
@@ -396,38 +418,89 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
               </div>
             </div>
 
-            <div className="visibility-grid">
-              {allInstances.map((inst) => {
+            <div className="visibility-list">
+              {allInstances.map((inst, idx) => {
                 const isVisible = !hiddenInstances.includes(inst.name);
+                const isDragging = draggingIdx === idx;
+                const isDragOver =
+                  dragOverIdx === idx && draggingIdx !== null && draggingIdx !== idx;
                 return (
-                  <label
+                  <div
                     key={inst.name}
-                    className={`visibility-item ${!isVisible ? 'hidden-item' : ''}`}
+                    className={`visibility-item ${!isVisible ? 'hidden-item' : ''} ${isDragging ? 'dragging' : ''} ${isDragOver ? 'drag-over' : ''}`}
+                    draggable
+                    onDragStart={() => setDraggingIdx(idx)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverIdx !== idx) setDragOverIdx(idx);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggingIdx !== null) {
+                        moveInstance(draggingIdx, idx);
+                      }
+                      setDraggingIdx(null);
+                      setDragOverIdx(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingIdx(null);
+                      setDragOverIdx(null);
+                    }}
                   >
-                    <input
-                      type="checkbox"
-                      checked={isVisible}
-                      onChange={() => toggleInstanceVisibility(inst.name)}
-                    />
-                    <div className="visibility-item-info">
-                      <div className="visibility-item-name">{inst.name}</div>
-                      <div className="visibility-item-sub">
-                        <span
-                          className="status-dot-inline"
-                          style={{
-                            color:
-                              inst.status === 'open'
-                                ? 'var(--status-online)'
-                                : inst.status === 'connecting'
-                                  ? 'var(--status-connecting)'
-                                  : 'var(--status-offline)',
-                          }}
-                        />
-                        <span>{statusLabel(inst.status)}</span>
-                        {inst.phoneNumber && <span>· {inst.phoneNumber}</span>}
+                    <span
+                      className="drag-handle"
+                      title="Arrastrá para reordenar"
+                    >
+                      <GripVertical size={16} />
+                    </span>
+
+                    <label className="visibility-check-label">
+                      <input
+                        type="checkbox"
+                        checked={isVisible}
+                        onChange={() => toggleInstanceVisibility(inst.name)}
+                      />
+                      <div className="visibility-item-info">
+                        <div className="visibility-item-name">{inst.name}</div>
+                        <div className="visibility-item-sub">
+                          <span
+                            className="status-dot-inline"
+                            style={{
+                              color:
+                                inst.status === 'open'
+                                  ? 'var(--status-online)'
+                                  : inst.status === 'connecting'
+                                    ? 'var(--status-connecting)'
+                                    : 'var(--status-offline)',
+                            }}
+                          />
+                          <span>{statusLabel(inst.status)}</span>
+                          {inst.phoneNumber && <span>· {inst.phoneNumber}</span>}
+                        </div>
                       </div>
+                    </label>
+
+                    <div className="visibility-order-btns">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={idx === 0}
+                        onClick={() => moveInstance(idx, idx - 1)}
+                        title="Subir"
+                      >
+                        <ChevronUp size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        disabled={idx === allInstances.length - 1}
+                        onClick={() => moveInstance(idx, idx + 1)}
+                        title="Bajar"
+                      >
+                        <ChevronDown size={16} />
+                      </button>
                     </div>
-                  </label>
+                  </div>
                 );
               })}
             </div>

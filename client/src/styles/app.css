@@ -1366,9 +1366,9 @@
   color: var(--text-secondary);
 }
 
-.visibility-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+.visibility-list {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
 }
 
@@ -1376,23 +1376,55 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
+  padding: 9px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
-  cursor: pointer;
-  transition: border-color 0.14s ease, opacity 0.14s ease;
+  transition: border-color 0.14s ease, opacity 0.14s ease, background 0.14s ease;
 }
 
 .visibility-item:hover {
   border-color: var(--border-strong);
 }
 
+.visibility-item.dragging {
+  opacity: 0.45;
+  border-color: var(--accent);
+}
+
+.visibility-item.drag-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .visibility-item.hidden-item {
   opacity: 0.55;
 }
 
-.visibility-item input[type='checkbox'] {
+.drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  cursor: grab;
+  padding: 2px;
+  flex-shrink: 0;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+}
+
+.visibility-check-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.visibility-check-label input[type='checkbox'] {
   width: 16px;
   height: 16px;
   accent-color: var(--accent);
@@ -1421,4 +1453,11 @@
   align-items: center;
   gap: 6px;
   margin-top: 2px;
+}
+
+.visibility-order-btns {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }

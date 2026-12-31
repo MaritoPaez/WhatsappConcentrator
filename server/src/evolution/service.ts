@@ -70,10 +70,36 @@ export class ConcentratorService {
     this.io?.emit(event, payload);
   }
 
-  private filterVisible(list: InstanceSummary[]): InstanceSummary[] {
-    const hidden = new Set(settingsStore.get().hiddenInstances);
-    if (hidden.size === 0) return list;
-    return list.filter((i) => !hidden.has(i.name));
+  private orderAndFilter(
+    list: InstanceSummary[],
+    includeHidden = false
+  ): InstanceSummary[] {
+    const { hiddenInstances, instanceOrder } = settingsStore.get();
+    const hidden = new Set(hiddenInstances);
+    const filtered = includeHidden
+      ? [...list]
+      : list.filter((i) => !hidden.has(i.name));
+
+    if (instanceOrder.length === 0) return filtered;
+
+    const orderIndex = new Map<string, number>();
+    instanceOrder.forEach((name, idx) => orderIndex.set(name, idx));
+
+    return filtered.sort((a, b) => {
+      const idxA = orderIndex.get(a.name);
+      const idxB = orderIndex.get(b.name);
+      if (idxA !== undefined && idxB !== undefined) return idxA - idxB;
+      if (idxA !== undefined) return -1;
+      if (idxB !== undefined) return 1;
+      return 0;
+    });
+  }
+
+  private emitVisibleInstances(): void {
+    this.emit('instances:updated', {
+      instances: this.orderAndFilter(this.instancesCache, false),
+      health: this.getHealthStats(),
+    });
   }
 
   async syncInstances(): Promise<InstanceSummary[]> {
@@ -99,18 +125,12 @@ export class ConcentratorService {
 
       this.instancesCache = merged;
       this.lastSyncedAt = Date.now();
-      this.emit('instances:updated', {
-        instances: this.filterVisible(merged),
-        health: this.getHealthStats(),
-      });
-      return this.filterVisible(merged);
+      this.emitVisibleInstances();
+      return this.orderAndFilter(merged, false);
     } catch (err) {
       console.error('[ConcentratorService] Error syncing instances:', err);
-      this.emit('instances:updated', {
-        instances: this.filterVisible(this.instancesCache),
-        health: this.getHealthStats(),
-      });
-      return this.filterVisible(this.instancesCache);
+      this.emitVisibleInstances();
+      return this.orderAndFilter(this.instancesCache, false);
     }
   }
 
@@ -121,13 +141,11 @@ export class ConcentratorService {
     if (forceRefresh || this.instancesCache.length === 0) {
       await this.syncInstances();
     }
-    return includeHidden
-      ? [...this.instancesCache]
-      : this.filterVisible(this.instancesCache);
+    return this.orderAndFilter(this.instancesCache, includeHidden);
   }
 
   getHealthStats(): HealthStats {
-    const list = this.filterVisible(this.instancesCache);
+    const list = this.orderAndFilter(this.instancesCache, false);
     const s = settingsStore.get();
     return {
       totalInstances: list.length,
@@ -206,10 +224,7 @@ export class ConcentratorService {
       if (chats[0]?.lastMessageTimestamp) {
         inst.lastActivityAt = chats[0].lastMessageTimestamp;
       }
-      this.emit('instances:updated', {
-        instances: this.instancesCache,
-        health: this.getHealthStats(),
-      });
+      this.emitVisibleInstances();
     }
 
     return chats;
@@ -306,10 +321,7 @@ export class ConcentratorService {
         inst.lastActivityAt = Date.now();
       }
       this.emit('instance:connection', { instanceName, status });
-      this.emit('instances:updated', {
-        instances: this.instancesCache,
-        health: this.getHealthStats(),
-      });
+      this.emitVisibleInstances();
       return;
     }
 

@@ -89,6 +89,7 @@ export interface PublicSettings {
   authUsername: string;
   usingDefaultPassword: boolean;
   hiddenInstances: string[];
+  instanceOrder: string[];
 }
 
 export interface TestConnectionResult {

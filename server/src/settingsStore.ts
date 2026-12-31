@@ -15,6 +15,7 @@ export interface RuntimeSettings {
   authUsername: string;
   authPassword: string;
   hiddenInstances: string[];
+  instanceOrder: string[];
 }
 
 export interface PublicSettings {
@@ -26,6 +27,7 @@ export interface PublicSettings {
   authUsername: string;
   usingDefaultPassword: boolean;
   hiddenInstances: string[];
+  instanceOrder: string[];
 }
 
 const DEFAULT_DATA_DIR = process.env.DATA_DIR
@@ -55,6 +57,7 @@ class SettingsStore {
       authUsername: config.authUsername,
       authPassword: config.authPassword,
       hiddenInstances: [],
+      instanceOrder: [],
     };
   }
 
@@ -98,6 +101,9 @@ class SettingsStore {
         hiddenInstances: Array.isArray(saved.hiddenInstances)
           ? saved.hiddenInstances.filter((x): x is string => typeof x === 'string')
           : [],
+        instanceOrder: Array.isArray(saved.instanceOrder)
+          ? saved.instanceOrder.filter((x): x is string => typeof x === 'string')
+          : [],
       };
       if (!merged.evolutionApiUrl) {
         merged.demoMode = true;
@@ -110,7 +116,11 @@ class SettingsStore {
   }
 
   get(): RuntimeSettings {
-    return { ...this.current, hiddenInstances: [...this.current.hiddenInstances] };
+    return {
+      ...this.current,
+      hiddenInstances: [...this.current.hiddenInstances],
+      instanceOrder: [...this.current.instanceOrder],
+    };
   }
 
   getPublic(): PublicSettings {
@@ -125,6 +135,7 @@ class SettingsStore {
         this.current.authUsername === 'admin' &&
         this.current.authPassword === 'changeme123',
       hiddenInstances: [...this.current.hiddenInstances],
+      instanceOrder: [...this.current.instanceOrder],
     };
   }
 
@@ -132,6 +143,7 @@ class SettingsStore {
     const next: RuntimeSettings = {
       ...this.current,
       hiddenInstances: [...this.current.hiddenInstances],
+      instanceOrder: [...this.current.instanceOrder],
     };
 
     if (typeof patch.evolutionApiUrl === 'string') {
@@ -159,6 +171,15 @@ class SettingsStore {
       next.hiddenInstances = Array.from(
         new Set(
           patch.hiddenInstances
+            .filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
+            .map((x) => x.trim())
+        )
+      );
+    }
+    if (Array.isArray(patch.instanceOrder)) {
+      next.instanceOrder = Array.from(
+        new Set(
+          patch.instanceOrder
             .filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
             .map((x) => x.trim())
         )

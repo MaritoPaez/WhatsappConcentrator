@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Activity,
   Inbox,
@@ -43,6 +44,8 @@ export function InstanceRail({
   onToggleTheme,
   onLogout,
 }: InstanceRailProps) {
+  const [brokenPics, setBrokenPics] = useState<Record<string, boolean>>({});
+
   return (
     <nav className="instance-rail" aria-label="Navegación de líneas de WhatsApp">
       <div className="rail-section">
@@ -87,6 +90,7 @@ export function InstanceRail({
           const isActive =
             navMode === 'instance' && selectedInstance === inst.name;
           const shortcutHint = idx < 9 ? ` (Ctrl+${idx + 1})` : '';
+          const showImg = Boolean(inst.profilePicUrl) && !brokenPics[inst.name];
           return (
             <button
               key={inst.name}
@@ -100,8 +104,14 @@ export function InstanceRail({
                 className="rail-avatar"
                 style={{ backgroundColor: getAvatarColor(inst.name) }}
               >
-                {inst.profilePicUrl ? (
-                  <img src={inst.profilePicUrl} alt={inst.name} />
+                {showImg ? (
+                  <img
+                    src={inst.profilePicUrl!}
+                    alt={inst.name}
+                    onError={() =>
+                      setBrokenPics((prev) => ({ ...prev, [inst.name]: true }))
+                    }
+                  />
                 ) : (
                   getInitials(inst.name)
                 )}

@@ -60,6 +60,9 @@ settingsRouter.put('/', async (req, res) => {
     if (Array.isArray(body.hiddenInstances)) {
       patch.hiddenInstances = body.hiddenInstances;
     }
+    if (Array.isArray(body.instanceOrder)) {
+      patch.instanceOrder = body.instanceOrder;
+    }
 
     const updated = settingsStore.update(patch);
 
