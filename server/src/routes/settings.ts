@@ -12,8 +12,14 @@ import { settingsStore } from '../settingsStore.js';
 export const settingsRouter = Router();
 settingsRouter.use(requireAuth);
 
-settingsRouter.get('/', (_req, res) => {
-  res.json({ settings: settingsStore.getPublic() });
+settingsRouter.get('/', async (_req, res) => {
+  const allInstances = await concentratorService
+    .getInstances(false, true)
+    .catch(() => []);
+  res.json({
+    settings: settingsStore.getPublic(),
+    allInstances,
+  });
 });
 
 settingsRouter.put('/', async (req, res) => {
@@ -51,6 +57,9 @@ settingsRouter.put('/', async (req, res) => {
       }
       patch.authPassword = body.authPassword;
     }
+    if (Array.isArray(body.hiddenInstances)) {
+      patch.hiddenInstances = body.hiddenInstances;
+    }
 
     const updated = settingsStore.update(patch);
 
@@ -65,10 +74,14 @@ settingsRouter.put('/', async (req, res) => {
     });
 
     await concentratorService.reloadConfig();
+    const allInstances = await concentratorService
+      .getInstances(false, true)
+      .catch(() => []);
 
     res.json({
       settings: settingsStore.getPublic(),
       health: concentratorService.getHealthStats(),
+      allInstances,
     });
   } catch (err) {
     res.status(500).json({

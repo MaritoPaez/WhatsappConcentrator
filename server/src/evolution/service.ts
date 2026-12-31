@@ -70,6 +70,12 @@ export class ConcentratorService {
     this.io?.emit(event, payload);
   }
 
+  private filterVisible(list: InstanceSummary[]): InstanceSummary[] {
+    const hidden = new Set(settingsStore.get().hiddenInstances);
+    if (hidden.size === 0) return list;
+    return list.filter((i) => !hidden.has(i.name));
+  }
+
   async syncInstances(): Promise<InstanceSummary[]> {
     try {
       const fresh = this.mock
@@ -94,29 +100,34 @@ export class ConcentratorService {
       this.instancesCache = merged;
       this.lastSyncedAt = Date.now();
       this.emit('instances:updated', {
-        instances: merged,
+        instances: this.filterVisible(merged),
         health: this.getHealthStats(),
       });
-      return merged;
+      return this.filterVisible(merged);
     } catch (err) {
       console.error('[ConcentratorService] Error syncing instances:', err);
       this.emit('instances:updated', {
-        instances: this.instancesCache,
+        instances: this.filterVisible(this.instancesCache),
         health: this.getHealthStats(),
       });
-      return this.instancesCache;
+      return this.filterVisible(this.instancesCache);
     }
   }
 
-  async getInstances(forceRefresh = false): Promise<InstanceSummary[]> {
+  async getInstances(
+    forceRefresh = false,
+    includeHidden = false
+  ): Promise<InstanceSummary[]> {
     if (forceRefresh || this.instancesCache.length === 0) {
-      return this.syncInstances();
+      await this.syncInstances();
     }
-    return this.instancesCache;
+    return includeHidden
+      ? [...this.instancesCache]
+      : this.filterVisible(this.instancesCache);
   }
 
   getHealthStats(): HealthStats {
-    const list = this.instancesCache;
+    const list = this.filterVisible(this.instancesCache);
     const s = settingsStore.get();
     return {
       totalInstances: list.length,

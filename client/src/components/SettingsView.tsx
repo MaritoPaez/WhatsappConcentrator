@@ -6,6 +6,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  ListChecks,
   Plug,
   Save,
   Server,
@@ -13,7 +14,12 @@ import {
   Webhook,
 } from 'lucide-react';
 import { api } from '../api';
-import type { PublicSettings, TestConnectionResult } from '../types';
+import type {
+  InstanceSummary,
+  PublicSettings,
+  TestConnectionResult,
+} from '../types';
+import { statusLabel } from '../utils/format';
 
 interface SettingsViewProps {
   onSettingsSaved: () => Promise<void>;
@@ -21,6 +27,7 @@ interface SettingsViewProps {
 
 export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
   const [settings, setSettings] = useState<PublicSettings | null>(null);
+  const [allInstances, setAllInstances] = useState<InstanceSummary[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [demoMode, setDemoMode] = useState(true);
@@ -29,6 +36,7 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
   const [showApiKey, setShowApiKey] = useState(false);
   const [pollIntervalSec, setPollIntervalSec] = useState(10);
   const [webhookSecret, setWebhookSecret] = useState('');
+  const [hiddenInstances, setHiddenInstances] = useState<string[]>([]);
 
   const [authUsername, setAuthUsername] = useState('admin');
   const [authPassword, setAuthPassword] = useState('');
@@ -46,13 +54,15 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
   useEffect(() => {
     void api
       .getSettings()
-      .then(({ settings: s }) => {
+      .then(({ settings: s, allInstances: list }) => {
         setSettings(s);
+        setAllInstances(list || []);
         setDemoMode(s.demoMode);
         setEvolutionApiUrl(s.evolutionApiUrl);
         setPollIntervalSec(Math.round(s.pollIntervalMs / 1000));
         setWebhookSecret(s.webhookSecret);
         setAuthUsername(s.authUsername);
+        setHiddenInstances(s.hiddenInstances || []);
       })
       .catch((err) => {
         setSaveError(
@@ -67,6 +77,22 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
       ? `?secret=${encodeURIComponent(webhookSecret.trim())}`
       : ''
   }`;
+
+  function toggleInstanceVisibility(name: string) {
+    setHiddenInstances((prev) =>
+      prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name]
+    );
+  }
+
+  function showAllInstances() {
+    setHiddenInstances([]);
+  }
+
+  function showOnlyOnlineInstances() {
+    setHiddenInstances(
+      allInstances.filter((i) => i.status !== 'open').map((i) => i.name)
+    );
+  }
 
   async function handleTestConnection() {
     setTesting(true);
@@ -98,18 +124,22 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
     setSaveMessage(null);
 
     try {
-      const { settings: updated } = await api.saveSettings({
-        demoMode,
-        evolutionApiUrl: evolutionApiUrl.trim(),
-        evolutionApiKey: evolutionApiKey.trim() || undefined,
-        pollIntervalMs: Math.max(4, pollIntervalSec) * 1000,
-        webhookSecret: webhookSecret.trim(),
-        authUsername: authUsername.trim(),
-        authPassword: authPassword || undefined,
-      });
+      const { settings: updated, allInstances: refreshedList } =
+        await api.saveSettings({
+          demoMode,
+          evolutionApiUrl: evolutionApiUrl.trim(),
+          evolutionApiKey: evolutionApiKey.trim() || undefined,
+          pollIntervalMs: Math.max(4, pollIntervalSec) * 1000,
+          webhookSecret: webhookSecret.trim(),
+          authUsername: authUsername.trim(),
+          authPassword: authPassword || undefined,
+          hiddenInstances,
+        });
 
       setSettings(updated);
+      setAllInstances(refreshedList || []);
       setDemoMode(updated.demoMode);
+      setHiddenInstances(updated.hiddenInstances || []);
       setEvolutionApiKey('');
       setAuthPassword('');
       await onSettingsSaved();
@@ -143,6 +173,10 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
     );
   }
 
+  const visibleCount = allInstances.filter(
+    (i) => !hiddenInstances.includes(i.name)
+  ).length;
+
   return (
     <section className="dashboard-scroll">
       <form className="settings-container" onSubmit={handleSave}>
@@ -150,9 +184,8 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
           <div>
             <h1>Configuración del Concentrador</h1>
             <p>
-              Configurá tu servidor de Evolution API v2, webhook y credenciales
-              directamente desde acá. Se guardan en el servidor sin necesidad de
-              editar archivos <code>.env</code>.
+              Configurá tu servidor de Evolution API v2, elegí qué instancias
+              mostrar y administrá tus credenciales desde acá.
             </p>
           </div>
           <button
@@ -194,8 +227,9 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
             <div>
               <h2>Conexión a Evolution API v2</h2>
               <p>
-                Elegí entre conectar tu propio servidor o usar el Modo Demo con
-                líneas de prueba.
+                Usá la <strong>Global API Key</strong> (
+                <code>AUTHENTICATION_API_KEY</code>) para ver todas tus
+                instancias.
               </p>
             </div>
           </div>
@@ -324,7 +358,83 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
           )}
         </article>
 
-        {/* Card 2: Webhook / Real-Time */}
+        {/* Card 2: Visible Instances Checklist */}
+        {allInstances.length > 0 && (
+          <article className="settings-card">
+            <div className="settings-card-header">
+              <ListChecks size={18} color="var(--accent-text)" />
+              <div>
+                <h2>Instancias visibles</h2>
+                <p>
+                  Destildá las líneas que no te interese monitorear para
+                  ocultarlas del rail lateral, el panel de salud y la bandeja
+                  unificada.
+                </p>
+              </div>
+            </div>
+
+            <div className="visibility-toolbar">
+              <span>
+                Mostrando <strong>{visibleCount}</strong> de{' '}
+                <strong>{allInstances.length}</strong> instancias detectadas
+              </span>
+              <div className="filter-pills">
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={showAllInstances}
+                >
+                  Mostrar todas
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={showOnlyOnlineInstances}
+                >
+                  Solo conectadas
+                </button>
+              </div>
+            </div>
+
+            <div className="visibility-grid">
+              {allInstances.map((inst) => {
+                const isVisible = !hiddenInstances.includes(inst.name);
+                return (
+                  <label
+                    key={inst.name}
+                    className={`visibility-item ${!isVisible ? 'hidden-item' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isVisible}
+                      onChange={() => toggleInstanceVisibility(inst.name)}
+                    />
+                    <div className="visibility-item-info">
+                      <div className="visibility-item-name">{inst.name}</div>
+                      <div className="visibility-item-sub">
+                        <span
+                          className="status-dot-inline"
+                          style={{
+                            color:
+                              inst.status === 'open'
+                                ? 'var(--status-online)'
+                                : inst.status === 'connecting'
+                                  ? 'var(--status-connecting)'
+                                  : 'var(--status-offline)',
+                          }}
+                        />
+                        <span>{statusLabel(inst.status)}</span>
+                        {inst.phoneNumber && <span>· {inst.phoneNumber}</span>}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </article>
+        )}
+
+        {/* Card 3: Webhook / Real-Time */}
         <article className="settings-card">
           <div className="settings-card-header">
             <Webhook size={18} color="var(--accent-text)" />
@@ -372,7 +482,7 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
           </div>
         </article>
 
-        {/* Card 3: Panel Auth */}
+        {/* Card 4: Panel Auth */}
         <article className="settings-card">
           <div className="settings-card-header">
             <Shield size={18} color="var(--accent-text)" />

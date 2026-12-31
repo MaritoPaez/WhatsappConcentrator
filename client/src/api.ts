@@ -145,7 +145,10 @@ export const api = {
     ),
 
   getSettings: () =>
-    apiFetch<{ settings: import('./types').PublicSettings }>('/api/settings'),
+    apiFetch<{
+      settings: import('./types').PublicSettings;
+      allInstances: InstanceSummary[];
+    }>('/api/settings'),
 
   saveSettings: (payload: {
     evolutionApiUrl?: string;
@@ -156,10 +159,12 @@ export const api = {
     webhookSecret?: string;
     authUsername?: string;
     authPassword?: string;
+    hiddenInstances?: string[];
   }) =>
     apiFetch<{
       settings: import('./types').PublicSettings;
       health: HealthStats;
+      allInstances: InstanceSummary[];
     }>('/api/settings', {
       method: 'PUT',
       body: JSON.stringify(payload),

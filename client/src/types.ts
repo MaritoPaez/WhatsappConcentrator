@@ -88,6 +88,7 @@ export interface PublicSettings {
   webhookSecret: string;
   authUsername: string;
   usingDefaultPassword: boolean;
+  hiddenInstances: string[];
 }
 
 export interface TestConnectionResult {

@@ -9,7 +9,11 @@ instancesRouter.use(requireAuth);
 instancesRouter.get('/', async (req, res) => {
   try {
     const refresh = req.query.refresh === 'true';
-    const instances = await concentratorService.getInstances(refresh);
+    const includeHidden = req.query.includeHidden === 'true';
+    const instances = await concentratorService.getInstances(
+      refresh,
+      includeHidden
+    );
     const health = concentratorService.getHealthStats();
     res.json({ instances, health });
   } catch (err) {

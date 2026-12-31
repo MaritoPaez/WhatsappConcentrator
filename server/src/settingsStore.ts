@@ -14,6 +14,7 @@ export interface RuntimeSettings {
   webhookSecret: string;
   authUsername: string;
   authPassword: string;
+  hiddenInstances: string[];
 }
 
 export interface PublicSettings {
@@ -24,6 +25,7 @@ export interface PublicSettings {
   webhookSecret: string;
   authUsername: string;
   usingDefaultPassword: boolean;
+  hiddenInstances: string[];
 }
 
 const DEFAULT_DATA_DIR = process.env.DATA_DIR
@@ -52,6 +54,7 @@ class SettingsStore {
       webhookSecret: config.webhookSecret,
       authUsername: config.authUsername,
       authPassword: config.authPassword,
+      hiddenInstances: [],
     };
   }
 
@@ -92,6 +95,9 @@ class SettingsStore {
           typeof saved.authPassword === 'string' && saved.authPassword
             ? saved.authPassword
             : defaults.authPassword,
+        hiddenInstances: Array.isArray(saved.hiddenInstances)
+          ? saved.hiddenInstances.filter((x): x is string => typeof x === 'string')
+          : [],
       };
       if (!merged.evolutionApiUrl) {
         merged.demoMode = true;
@@ -104,7 +110,7 @@ class SettingsStore {
   }
 
   get(): RuntimeSettings {
-    return { ...this.current };
+    return { ...this.current, hiddenInstances: [...this.current.hiddenInstances] };
   }
 
   getPublic(): PublicSettings {
@@ -118,11 +124,15 @@ class SettingsStore {
       usingDefaultPassword:
         this.current.authUsername === 'admin' &&
         this.current.authPassword === 'changeme123',
+      hiddenInstances: [...this.current.hiddenInstances],
     };
   }
 
   update(patch: Partial<RuntimeSettings>): RuntimeSettings {
-    const next: RuntimeSettings = { ...this.current };
+    const next: RuntimeSettings = {
+      ...this.current,
+      hiddenInstances: [...this.current.hiddenInstances],
+    };
 
     if (typeof patch.evolutionApiUrl === 'string') {
       next.evolutionApiUrl = stripTrailingSlash(patch.evolutionApiUrl.trim());
@@ -144,6 +154,15 @@ class SettingsStore {
     }
     if (typeof patch.authPassword === 'string' && patch.authPassword.length > 0) {
       next.authPassword = patch.authPassword;
+    }
+    if (Array.isArray(patch.hiddenInstances)) {
+      next.hiddenInstances = Array.from(
+        new Set(
+          patch.hiddenInstances
+            .filter((x): x is string => typeof x === 'string' && Boolean(x.trim()))
+            .map((x) => x.trim())
+        )
+      );
     }
 
     // If no Evolution API URL is set, force demo mode so the app remains usable
