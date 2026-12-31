@@ -1,0 +1,29 @@
+services:
+  whatsapp-concentrator:
+    build: .
+    container_name: whatsapp-concentrator
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3001}:3001"
+    volumes:
+      # Persiste la configuración guardada desde la pestaña Configuración (data/settings.json)
+      - ./data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+      - DATA_DIR=/app/data
+      # Opcional: podés pre-cargar variables acá o configurarlas directo desde la UI
+      # - EVOLUTION_API_URL=https://evolution.tudominio.com
+      # - EVOLUTION_API_KEY=tu-global-api-key
+      # - AUTH_USERNAME=admin
+      # - AUTH_PASSWORD=tu-clave-segura
+      # - AUTH_SECRET=cambia-esta-clave-secreta-por-una-larga-y-aleatoria
+      # - COOKIE_SECURE=true
+    # Si tu Evolution API corre en otra red Docker en el mismo VPS,
+    # descomentá esto y usá http://evolution_api:8080 desde la pestaña Configuración:
+    # networks:
+    #   - evolution_net
+
+# networks:
+#   evolution_net:
+#     external: true

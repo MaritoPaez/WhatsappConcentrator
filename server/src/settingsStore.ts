@@ -1,0 +1,169 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { config } from './config.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export interface RuntimeSettings {
+  evolutionApiUrl: string;
+  evolutionApiKey: string;
+  demoMode: boolean;
+  pollIntervalMs: number;
+  webhookSecret: string;
+  authUsername: string;
+  authPassword: string;
+}
+
+export interface PublicSettings {
+  evolutionApiUrl: string;
+  hasEvolutionApiKey: boolean;
+  demoMode: boolean;
+  pollIntervalMs: number;
+  webhookSecret: string;
+  authUsername: string;
+  usingDefaultPassword: boolean;
+}
+
+const DEFAULT_DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(__dirname, '../../data');
+
+const SETTINGS_FILE = path.join(DEFAULT_DATA_DIR, 'settings.json');
+
+function stripTrailingSlash(url: string): string {
+  return url.replace(/\/+$/, '');
+}
+
+class SettingsStore {
+  private current: RuntimeSettings;
+
+  constructor() {
+    this.current = this.load();
+  }
+
+  private getDefaults(): RuntimeSettings {
+    return {
+      evolutionApiUrl: config.evolutionApiUrl,
+      evolutionApiKey: config.evolutionApiKey,
+      demoMode: config.demoMode,
+      pollIntervalMs: config.pollIntervalMs,
+      webhookSecret: config.webhookSecret,
+      authUsername: config.authUsername,
+      authPassword: config.authPassword,
+    };
+  }
+
+  private load(): RuntimeSettings {
+    const defaults = this.getDefaults();
+    try {
+      if (!fs.existsSync(SETTINGS_FILE)) {
+        return defaults;
+      }
+      const raw = fs.readFileSync(SETTINGS_FILE, 'utf8');
+      const saved = JSON.parse(raw) as Partial<RuntimeSettings>;
+      const merged: RuntimeSettings = {
+        evolutionApiUrl:
+          typeof saved.evolutionApiUrl === 'string'
+            ? stripTrailingSlash(saved.evolutionApiUrl.trim())
+            : defaults.evolutionApiUrl,
+        evolutionApiKey:
+          typeof saved.evolutionApiKey === 'string'
+            ? saved.evolutionApiKey.trim()
+            : defaults.evolutionApiKey,
+        demoMode:
+          typeof saved.demoMode === 'boolean'
+            ? saved.demoMode
+            : defaults.demoMode,
+        pollIntervalMs:
+          typeof saved.pollIntervalMs === 'number' && saved.pollIntervalMs >= 4000
+            ? saved.pollIntervalMs
+            : defaults.pollIntervalMs,
+        webhookSecret:
+          typeof saved.webhookSecret === 'string'
+            ? saved.webhookSecret.trim()
+            : defaults.webhookSecret,
+        authUsername:
+          typeof saved.authUsername === 'string' && saved.authUsername.trim()
+            ? saved.authUsername.trim()
+            : defaults.authUsername,
+        authPassword:
+          typeof saved.authPassword === 'string' && saved.authPassword
+            ? saved.authPassword
+            : defaults.authPassword,
+      };
+      if (!merged.evolutionApiUrl) {
+        merged.demoMode = true;
+      }
+      return merged;
+    } catch (err) {
+      console.error('[SettingsStore] Error reading settings.json, using defaults:', err);
+      return defaults;
+    }
+  }
+
+  get(): RuntimeSettings {
+    return { ...this.current };
+  }
+
+  getPublic(): PublicSettings {
+    return {
+      evolutionApiUrl: this.current.evolutionApiUrl,
+      hasEvolutionApiKey: Boolean(this.current.evolutionApiKey),
+      demoMode: this.current.demoMode,
+      pollIntervalMs: this.current.pollIntervalMs,
+      webhookSecret: this.current.webhookSecret,
+      authUsername: this.current.authUsername,
+      usingDefaultPassword:
+        this.current.authUsername === 'admin' &&
+        this.current.authPassword === 'changeme123',
+    };
+  }
+
+  update(patch: Partial<RuntimeSettings>): RuntimeSettings {
+    const next: RuntimeSettings = { ...this.current };
+
+    if (typeof patch.evolutionApiUrl === 'string') {
+      next.evolutionApiUrl = stripTrailingSlash(patch.evolutionApiUrl.trim());
+    }
+    if (typeof patch.evolutionApiKey === 'string') {
+      next.evolutionApiKey = patch.evolutionApiKey.trim();
+    }
+    if (typeof patch.demoMode === 'boolean') {
+      next.demoMode = patch.demoMode;
+    }
+    if (typeof patch.pollIntervalMs === 'number' && !Number.isNaN(patch.pollIntervalMs)) {
+      next.pollIntervalMs = Math.max(4000, Math.min(300000, Math.round(patch.pollIntervalMs)));
+    }
+    if (typeof patch.webhookSecret === 'string') {
+      next.webhookSecret = patch.webhookSecret.trim();
+    }
+    if (typeof patch.authUsername === 'string' && patch.authUsername.trim()) {
+      next.authUsername = patch.authUsername.trim();
+    }
+    if (typeof patch.authPassword === 'string' && patch.authPassword.length > 0) {
+      next.authPassword = patch.authPassword;
+    }
+
+    // If no Evolution API URL is set, force demo mode so the app remains usable
+    if (!next.evolutionApiUrl) {
+      next.demoMode = true;
+    }
+
+    this.current = next;
+    this.persist();
+    return this.get();
+  }
+
+  private persist(): void {
+    fs.mkdirSync(DEFAULT_DATA_DIR, { recursive: true });
+    fs.writeFileSync(
+      SETTINGS_FILE,
+      JSON.stringify(this.current, null, 2),
+      { encoding: 'utf8', mode: 0o600 }
+    );
+  }
+}
+
+export const settingsStore = new SettingsStore();
