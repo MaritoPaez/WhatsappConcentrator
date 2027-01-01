@@ -98,12 +98,25 @@ export const api = {
       `/api/chats/${encodeURIComponent(instanceName)}/media/${encodeURIComponent(messageId)}`
     ),
 
-  markAsRead: (instanceName: string, remoteJid: string, messageId?: string) =>
+  markAsRead: (
+    instanceName: string,
+    remoteJid: string,
+    messageId?: string,
+    lastMessageTimestamp?: number
+  ) =>
     apiFetch<{ ok: boolean }>(
       `/api/chats/${encodeURIComponent(instanceName)}/${encodeURIComponent(remoteJid)}/read`,
       {
         method: 'POST',
-        body: JSON.stringify({ messageId }),
+        body: JSON.stringify({ messageId, lastMessageTimestamp }),
+      }
+    ),
+
+  markAllAsRead: (instanceName: string) =>
+    apiFetch<{ ok: boolean }>(
+      `/api/chats/${encodeURIComponent(instanceName)}/read-all`,
+      {
+        method: 'POST',
       }
     ),
 

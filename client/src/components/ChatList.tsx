@@ -24,6 +24,7 @@ interface ChatListProps {
   onRefresh: () => void;
   onOpenQr: (instanceName: string) => void;
   onRestart: (instanceName: string) => Promise<void>;
+  onMarkAllRead: (instanceName: string) => Promise<void>;
 }
 
 export function ChatList({
@@ -35,6 +36,7 @@ export function ChatList({
   onRefresh,
   onOpenQr,
   onRestart,
+  onMarkAllRead,
 }: ChatListProps) {
   const [query, setQuery] = useState('');
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -51,6 +53,8 @@ export function ChatList({
       );
     });
   }, [chats, query, onlyUnread]);
+
+  const unreadChatsCount = chats.filter((c) => c.unreadCount > 0).length;
 
   return (
     <aside className="chat-sidebar">
@@ -72,6 +76,16 @@ export function ChatList({
                 title="Escanear QR para reconectar"
               >
                 <QrCode size={17} color="var(--status-offline)" />
+              </button>
+            )}
+            {(unreadChatsCount > 0 || instance.unreadCount > 0) && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => void onMarkAllRead(instance.name)}
+                title="Marcar todos como leídos"
+              >
+                <CheckCheck size={17} color="var(--accent-text)" />
               </button>
             )}
             <button

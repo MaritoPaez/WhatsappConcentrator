@@ -200,12 +200,17 @@ export function normalizeMessageRecord(instanceName: string, raw: any): ChatMess
   else if (rawStatus === 'PENDING') status = 'PENDING';
   else if (rawStatus === 'ERROR') status = 'ERROR';
 
+  const participant = key.participant || raw.participant || null;
+  const participantAlt = key.participantAlt || raw.participantAlt || null;
+
   return {
     id,
     instanceName,
     remoteJid,
     fromMe,
     pushName: raw.pushName || null,
+    participant: participant ? String(participant) : null,
+    participantAlt: participantAlt ? String(participantAlt) : null,
     text: extracted.text,
     type: extracted.type,
     timestamp: ts,
@@ -218,6 +223,7 @@ export function normalizeMessageRecord(instanceName: string, raw: any): ChatMess
       id,
       remoteJid,
       fromMe,
+      ...(participant ? { participant: String(participant) } : {}),
     },
   };
 }
@@ -603,6 +609,92 @@ export class EvolutionApiClient {
       mediaMimetype: 'audio/ogg',
       hasMedia: true,
     };
+  }
+
+  async findContacts(instanceName: string): Promise<
+    Array<{
+      remoteJid: string;
+      lid: string | null;
+      name: string | null;
+      pushName: string | null;
+    }>
+  > {
+    try {
+      const data = await this.request<any>(
+        'POST',
+        `/chat/findContacts/${encodeURIComponent(instanceName)}`,
+        {}
+      );
+      const list: any[] = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.contacts)
+          ? data.contacts
+          : [];
+      return list
+        .map((c) => ({
+          remoteJid: String(c.remoteJid || c.id || ''),
+          lid: c.lid ? String(c.lid) : null,
+          name: c.name ? String(c.name) : null,
+          pushName: c.pushName ? String(c.pushName) : null,
+        }))
+        .filter((c) => Boolean(c.remoteJid));
+    } catch {
+      return [];
+    }
+  }
+
+  async findGroupParticipants(
+    instanceName: string,
+    groupJid: string
+  ): Promise<
+    Array<{
+      id: string;
+      jid: string | null;
+      lid: string | null;
+      phoneNumber: string | null;
+      name: string | null;
+      pushName: string | null;
+    }>
+  > {
+    try {
+      const data = await this.request<any>(
+        'GET',
+        `/group/participants/${encodeURIComponent(instanceName)}?groupJid=${encodeURIComponent(groupJid)}`
+      );
+      const list: any[] = Array.isArray(data?.participants)
+        ? data.participants
+        : Array.isArray(data)
+          ? data
+          : [];
+      return list.map((p) => ({
+        id: String(p.id || ''),
+        jid: p.jid ? String(p.jid) : null,
+        lid: p.lid ? String(p.lid) : null,
+        phoneNumber: p.phoneNumber ? String(p.phoneNumber) : null,
+        name: p.name ? String(p.name) : null,
+        pushName: p.pushName ? String(p.pushName) : null,
+      }));
+    } catch {
+      try {
+        const info = await this.request<any>(
+          'GET',
+          `/group/findGroupInfos/${encodeURIComponent(instanceName)}?groupJid=${encodeURIComponent(groupJid)}`
+        );
+        const list: any[] = Array.isArray(info?.participants)
+          ? info.participants
+          : [];
+        return list.map((p) => ({
+          id: String(p.id || ''),
+          jid: p.jid ? String(p.jid) : null,
+          lid: p.lid ? String(p.lid) : null,
+          phoneNumber: p.phoneNumber ? String(p.phoneNumber) : null,
+          name: p.name ? String(p.name) : null,
+          pushName: p.pushName ? String(p.pushName) : null,
+        }));
+      } catch {
+        return [];
+      }
+    }
   }
 
   async configureWebhook(instanceName: string, webhookUrl: string): Promise<void> {

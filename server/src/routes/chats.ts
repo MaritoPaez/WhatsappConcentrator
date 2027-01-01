@@ -61,13 +61,32 @@ chatsRouter.get('/:instanceName/media/:messageId', async (req, res) => {
   }
 });
 
+chatsRouter.post('/:instanceName/read-all', async (req, res) => {
+  try {
+    await concentratorService.markAllAsRead(req.params.instanceName);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Error al marcar todos como leídos',
+    });
+  }
+});
+
 chatsRouter.post('/:instanceName/:remoteJid/read', async (req, res) => {
   try {
     const messageId = req.body?.messageId ? String(req.body.messageId) : undefined;
+    const lastMessageTimestamp =
+      typeof req.body?.lastMessageTimestamp === 'number'
+        ? req.body.lastMessageTimestamp
+        : undefined;
     await concentratorService.markAsRead(
       req.params.instanceName,
       req.params.remoteJid,
-      messageId
+      messageId,
+      lastMessageTimestamp
     );
     res.json({ ok: true });
   } catch (err) {

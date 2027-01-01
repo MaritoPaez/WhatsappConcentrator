@@ -1,4 +1,5 @@
 import type { Server as SocketIOServer } from 'socket.io';
+import { readStateStore } from '../readStateStore.js';
 import { settingsStore } from '../settingsStore.js';
 import type {
   ChatMessage,
@@ -12,6 +13,8 @@ import type {
 } from '../types.js';
 import {
   EvolutionApiClient,
+  formatPhoneDisplay,
+  jidToPhone,
   normalizeMessageRecord,
   normalizeStatus,
 } from './client.js';
@@ -19,12 +22,24 @@ import { MockEvolutionProvider } from './mock.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
+function looksLikeRawId(val: string | null | undefined): boolean {
+  if (!val) return true;
+  const trimmed = val.trim();
+  if (!trimmed) return true;
+  return !/[a-zA-ZÀ-ÿ]/.test(trimmed) && trimmed.replace(/\D/g, '').length >= 10;
+}
+
 export class ConcentratorService {
   private client: EvolutionApiClient | null = null;
   private mock: MockEvolutionProvider | null = null;
   private io: SocketIOServer | null = null;
   private instancesCache: InstanceSummary[] = [];
   private chatsCache: Map<string, ChatSummary[]> = new Map();
+  private contactNamesCache: Map<
+    string,
+    { map: Map<string, string>; fetchedAt: number }
+  > = new Map();
+  private groupCache: Map<string, number> = new Map();
   private lastSyncedAt = 0;
   private pollTimer: NodeJS.Timeout | null = null;
 
@@ -211,10 +226,167 @@ export class ConcentratorService {
     await this.client!.configureWebhook(instanceName, webhookUrl);
   }
 
+  private async getContactMap(
+    instanceName: string,
+    groupJid?: string
+  ): Promise<Map<string, string>> {
+    const now = Date.now();
+    const TTL = 5 * 60 * 1000; // 5 minutes
+    let entry = this.contactNamesCache.get(instanceName);
+
+    if (!entry) {
+      entry = { map: new Map<string, string>(), fetchedAt: 0 };
+      this.contactNamesCache.set(instanceName, entry);
+    }
+
+    const setIfBetter = (key: string | null | undefined, label: string | null | undefined) => {
+      if (!key || !label) return;
+      const cleanKey = key.trim();
+      const cleanLabel = label.trim();
+      if (!cleanKey || !cleanLabel) return;
+      const existing = entry!.map.get(cleanKey);
+      // Always prefer a real human name over a numeric phone/LID
+      if (!existing || (looksLikeRawId(existing) && !looksLikeRawId(cleanLabel))) {
+        entry!.map.set(cleanKey, cleanLabel);
+      }
+      const bare = jidToPhone(cleanKey);
+      if (bare && bare !== cleanKey) {
+        const existingBare = entry!.map.get(bare);
+        if (!existingBare || (looksLikeRawId(existingBare) && !looksLikeRawId(cleanLabel))) {
+          entry!.map.set(bare, cleanLabel);
+        }
+      }
+    };
+
+    if (!this.mock && this.client && now - entry.fetchedAt > TTL) {
+      entry.fetchedAt = now;
+      const contacts = await this.client.findContacts(instanceName);
+      for (const c of contacts) {
+        const bestName =
+          (!looksLikeRawId(c.name) ? c.name : null) ||
+          (!looksLikeRawId(c.pushName) ? c.pushName : null) ||
+          (c.remoteJid.endsWith('@s.whatsapp.net')
+            ? formatPhoneDisplay(jidToPhone(c.remoteJid))
+            : null);
+        if (bestName) {
+          setIfBetter(c.remoteJid, bestName);
+          if (c.lid) setIfBetter(c.lid, bestName);
+        }
+      }
+    }
+
+    if (groupJid && !this.mock && this.client) {
+      const gKey = `${instanceName}::${groupJid}`;
+      const lastGroupFetch = this.groupCache.get(gKey) || 0;
+      if (now - lastGroupFetch > TTL) {
+        this.groupCache.set(gKey, now);
+        const participants = await this.client.findGroupParticipants(
+          instanceName,
+          groupJid
+        );
+        for (const p of participants) {
+          // Cross-reference phone/jid with already-known contact names
+          const phoneJid =
+            p.phoneNumber ||
+            (p.jid && p.jid.endsWith('@s.whatsapp.net') ? p.jid : null) ||
+            (p.id && p.id.endsWith('@s.whatsapp.net') ? p.id : null);
+          const phoneBare = phoneJid ? jidToPhone(phoneJid) : '';
+
+          const knownByPhone =
+            (phoneJid ? entry.map.get(phoneJid) : undefined) ||
+            (phoneBare ? entry.map.get(phoneBare) : undefined);
+
+          const bestName =
+            (!looksLikeRawId(p.name) ? p.name : null) ||
+            (!looksLikeRawId(p.pushName) ? p.pushName : null) ||
+            (knownByPhone && !looksLikeRawId(knownByPhone) ? knownByPhone : null) ||
+            (phoneBare ? formatPhoneDisplay(phoneBare) : null);
+
+          if (bestName) {
+            setIfBetter(p.id, bestName);
+            setIfBetter(p.jid, bestName);
+            setIfBetter(p.lid, bestName);
+            setIfBetter(p.phoneNumber, bestName);
+          }
+        }
+      }
+    }
+
+    return entry.map;
+  }
+
+  private resolveSenderName(
+    map: Map<string, string>,
+    msg: ChatMessage
+  ): string | null {
+    if (msg.pushName && !looksLikeRawId(msg.pushName)) {
+      return msg.pushName;
+    }
+
+    const candidates = [
+      msg.participant,
+      msg.participant ? jidToPhone(msg.participant) : null,
+      msg.participantAlt,
+      msg.participantAlt ? jidToPhone(msg.participantAlt) : null,
+      msg.pushName,
+    ].filter((x): x is string => Boolean(x));
+
+    for (const c of candidates) {
+      const hit = map.get(c);
+      if (hit && !looksLikeRawId(hit)) return hit;
+    }
+
+    for (const c of candidates) {
+      const hit = map.get(c);
+      if (hit) return hit;
+    }
+
+    // Fallback to formatted phone if participantAlt or participant is a real phone JID
+    const phoneJid =
+      (msg.participantAlt && msg.participantAlt.endsWith('@s.whatsapp.net')
+        ? msg.participantAlt
+        : null) ||
+      (msg.participant && msg.participant.endsWith('@s.whatsapp.net')
+        ? msg.participant
+        : null);
+    if (phoneJid) {
+      return formatPhoneDisplay(jidToPhone(phoneJid));
+    }
+
+    return msg.pushName || (msg.participant ? jidToPhone(msg.participant) : null);
+  }
+
   async getChats(instanceName: string): Promise<ChatSummary[]> {
-    const chats = this.mock
+    const rawChats = this.mock
       ? await this.mock.findChats(instanceName)
       : await this.client!.findChats(instanceName);
+
+    const contactMap = this.mock
+      ? new Map<string, string>()
+      : await this.getContactMap(instanceName);
+
+    const chats = rawChats.map((c) => {
+      const watermark = readStateStore.getReadWatermark(instanceName, c.remoteJid);
+      const isRead =
+        c.lastMessageFromMe ||
+        (watermark > 0 && c.lastMessageTimestamp <= watermark);
+
+      let displayName = c.name;
+      if (looksLikeRawId(displayName)) {
+        const resolved =
+          contactMap.get(c.remoteJid) || contactMap.get(jidToPhone(c.remoteJid));
+        if (resolved && !looksLikeRawId(resolved)) {
+          displayName = resolved;
+        }
+      }
+
+      return {
+        ...c,
+        name: displayName,
+        unreadCount: isRead ? 0 : c.unreadCount,
+      };
+    });
+
     this.chatsCache.set(instanceName, chats);
 
     // Update cached unread count for this instance
@@ -246,9 +418,50 @@ export class ConcentratorService {
     remoteJid: string,
     limit = 60
   ): Promise<ChatMessage[]> {
-    return this.mock
-      ? this.mock.findMessages(instanceName, remoteJid)
-      : this.client!.findMessages(instanceName, remoteJid, limit);
+    const messages = this.mock
+      ? await this.mock.findMessages(instanceName, remoteJid)
+      : await this.client!.findMessages(instanceName, remoteJid, limit);
+
+    if (this.mock || !remoteJid.endsWith('@g.us')) {
+      return messages;
+    }
+
+    const contactMap = await this.getContactMap(instanceName, remoteJid);
+
+    // Learn any real pushNames present inside this group's own message history
+    for (const m of messages) {
+      if (!m.fromMe && m.pushName && !looksLikeRawId(m.pushName)) {
+        if (m.participant) {
+          contactMap.set(m.participant, m.pushName);
+          contactMap.set(jidToPhone(m.participant), m.pushName);
+        }
+        if (m.participantAlt) {
+          contactMap.set(m.participantAlt, m.pushName);
+          contactMap.set(jidToPhone(m.participantAlt), m.pushName);
+        }
+      }
+    }
+
+    return messages.map((m) => {
+      if (m.fromMe) return m;
+      const resolvedName = this.resolveSenderName(contactMap, m);
+      // Also resolve @123456789012345 mentions in text when known
+      const resolvedText = m.text
+        ? m.text.replace(/@(\d{10,18})\b/g, (full, digits: string) => {
+            const hit =
+              contactMap.get(digits) ||
+              contactMap.get(`${digits}@lid`) ||
+              contactMap.get(`${digits}@s.whatsapp.net`);
+            return hit ? `@${hit}` : full;
+          })
+        : m.text;
+
+      return {
+        ...m,
+        pushName: resolvedName,
+        text: resolvedText,
+      };
+    });
   }
 
   async getMediaBase64(instanceName: string, messageId: string) {
@@ -260,11 +473,14 @@ export class ConcentratorService {
   async markAsRead(
     instanceName: string,
     remoteJid: string,
-    messageId?: string
+    messageId?: string,
+    lastMessageTimestamp?: number
   ): Promise<void> {
+    readStateStore.markChatRead(instanceName, remoteJid, lastMessageTimestamp);
+
     if (this.mock) {
       await this.mock.markAsRead(instanceName, remoteJid);
-    } else {
+    } else if (messageId) {
       await this.client!.markAsRead(instanceName, remoteJid, messageId);
     }
 
@@ -273,13 +489,36 @@ export class ConcentratorService {
       const chat = cached.find((c) => c.remoteJid === remoteJid);
       if (chat) chat.unreadCount = 0;
     }
-    await this.syncInstances();
+    const inst = this.instancesCache.find((i) => i.name === instanceName);
+    if (inst && cached) {
+      inst.unreadCount = cached.reduce((sum, c) => sum + c.unreadCount, 0);
+    }
+    this.emitVisibleInstances();
+  }
+
+  async markAllAsRead(instanceName: string): Promise<void> {
+    const cached = this.chatsCache.get(instanceName) || [];
+    const maxTs = cached.reduce(
+      (max, c) => Math.max(max, c.lastMessageTimestamp || 0),
+      Date.now()
+    );
+    readStateStore.markInstanceAllRead(instanceName, maxTs);
+
+    for (const c of cached) {
+      c.unreadCount = 0;
+    }
+    const inst = this.instancesCache.find((i) => i.name === instanceName);
+    if (inst) {
+      inst.unreadCount = 0;
+    }
+    this.emitVisibleInstances();
   }
 
   async sendText(input: SendTextInput): Promise<ChatMessage> {
     const msg = this.mock
       ? await this.mock.sendText(input)
       : await this.client!.sendText(input);
+    readStateStore.markChatRead(input.instanceName, input.remoteJid, msg.timestamp);
     this.emit('message:new', msg);
     await this.getChats(input.instanceName).catch(() => []);
     return msg;
@@ -289,6 +528,7 @@ export class ConcentratorService {
     const msg = this.mock
       ? await this.mock.sendMedia(input)
       : await this.client!.sendMedia(input);
+    readStateStore.markChatRead(input.instanceName, input.remoteJid, msg.timestamp);
     this.emit('message:new', msg);
     await this.getChats(input.instanceName).catch(() => []);
     return msg;
@@ -298,6 +538,7 @@ export class ConcentratorService {
     const msg = this.mock
       ? await this.mock.sendAudio(input)
       : await this.client!.sendAudio(input);
+    readStateStore.markChatRead(input.instanceName, input.remoteJid, msg.timestamp);
     this.emit('message:new', msg);
     await this.getChats(input.instanceName).catch(() => []);
     return msg;

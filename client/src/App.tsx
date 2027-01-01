@@ -99,13 +99,15 @@ export function App() {
   );
 
   const loadMessages = useCallback(
-    async (instanceName: string, remoteJid: string) => {
+    async (instanceName: string, remoteJid: string): Promise<ChatMessage[]> => {
       setLoadingMessages(true);
       try {
         const res = await api.getMessages(instanceName, remoteJid);
         setMessages(res.messages);
+        return res.messages;
       } catch (err) {
         console.error('Error cargando mensajes:', err);
+        return [];
       } finally {
         setLoadingMessages(false);
       }
@@ -211,17 +213,37 @@ export function App() {
 
   async function handleSelectChat(chat: ChatSummary) {
     setActiveChat(chat);
-    await loadMessages(chat.instanceName, chat.remoteJid);
-    if (chat.unreadCount > 0) {
-      void api.markAsRead(chat.instanceName, chat.remoteJid).catch(() => {});
-      setChats((prev) =>
-        prev.map((c) =>
-          c.instanceName === chat.instanceName && c.remoteJid === chat.remoteJid
-            ? { ...c, unreadCount: 0 }
-            : c
-        )
-      );
+    const loaded = await loadMessages(chat.instanceName, chat.remoteJid);
+    const lastIncoming = [...loaded].reverse().find((m) => !m.fromMe);
+    const lastTs = Math.max(
+      chat.lastMessageTimestamp || 0,
+      loaded[loaded.length - 1]?.timestamp || 0
+    );
+
+    if (chat.unreadCount > 0 || lastIncoming) {
+      void api
+        .markAsRead(chat.instanceName, chat.remoteJid, lastIncoming?.id, lastTs)
+        .catch(() => {});
+      if (chat.unreadCount > 0) {
+        setChats((prev) =>
+          prev.map((c) =>
+            c.instanceName === chat.instanceName &&
+            c.remoteJid === chat.remoteJid
+              ? { ...c, unreadCount: 0 }
+              : c
+          )
+        );
+      }
     }
+  }
+
+  async function handleMarkAllAsRead(instanceName: string) {
+    await api.markAllAsRead(instanceName);
+    setChats((prev) =>
+      prev.map((c) =>
+        c.instanceName === instanceName ? { ...c, unreadCount: 0 } : c
+      )
+    );
   }
 
   function handleMessageSent(msg: ChatMessage) {
@@ -377,6 +399,7 @@ export function App() {
                   }
                   onOpenQr={(name) => setQrModalState({ instanceName: name })}
                   onRestart={handleRestartInstance}
+                  onMarkAllRead={handleMarkAllAsRead}
                 />
               ) : (
                 <div className="empty-state">

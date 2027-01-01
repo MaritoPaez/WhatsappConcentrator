@@ -44,6 +44,8 @@ export interface ChatMessage {
   remoteJid: string;
   fromMe: boolean;
   pushName: string | null;
+  participant?: string | null;
+  participantAlt?: string | null;
   text: string;
   type: MessageType;
   timestamp: number;
@@ -56,6 +58,7 @@ export interface ChatMessage {
     id: string;
     remoteJid: string;
     fromMe: boolean;
+    participant?: string;
   };
 }
 
