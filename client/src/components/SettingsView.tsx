@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
+  Bell,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   ListChecks,
   Plug,
   Save,
+  Send,
   Server,
   Shield,
   Webhook,
@@ -23,6 +25,13 @@ import type {
   TestConnectionResult,
 } from '../types';
 import { statusLabel } from '../utils/format';
+import {
+  getNotificationPrefs,
+  requestNotificationPermission,
+  saveNotificationPrefs,
+  showBrowserNotification,
+  type NotificationPrefs,
+} from '../utils/notifications';
 
 interface SettingsViewProps {
   onSettingsSaved: () => Promise<void>;
@@ -44,6 +53,23 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
   const [authUsername, setAuthUsername] = useState('admin');
   const [authPassword, setAuthPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [telegramBotToken, setTelegramBotToken] = useState('');
+  const [showTelegramToken, setShowTelegramToken] = useState(false);
+  const [telegramChatId, setTelegramChatId] = useState('');
+  const [alertOnDisconnect, setAlertOnDisconnect] = useState(true);
+  const [testingTelegram, setTestingTelegram] = useState(false);
+  const [telegramResult, setTelegramResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const [notifPrefs, setNotifPrefs] = useState<NotificationPrefs>(() =>
+    getNotificationPrefs()
+  );
+  const [notifPermission, setNotifPermission] = useState<string>(() =>
+    typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  );
 
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
@@ -68,6 +94,8 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
         setWebhookSecret(s.webhookSecret);
         setAuthUsername(s.authUsername);
         setHiddenInstances(s.hiddenInstances || []);
+        setTelegramChatId(s.telegramChatId || '');
+        setAlertOnDisconnect(s.alertOnDisconnect !== false);
       })
       .catch((err) => {
         setSaveError(
@@ -115,6 +143,51 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
     });
   }
 
+  async function handleEnableBrowserNotifications() {
+    const perm = await requestNotificationPermission();
+    setNotifPermission(perm);
+    if (perm === 'granted') {
+      const next: NotificationPrefs = { ...notifPrefs, enabled: true };
+      setNotifPrefs(next);
+      saveNotificationPrefs(next);
+      await showBrowserNotification(
+        'WhatsApp Concentrator',
+        '¡Notificaciones activadas en este dispositivo!'
+      );
+    }
+  }
+
+  function updateNotifPrefs(patch: Partial<NotificationPrefs>) {
+    const next = { ...notifPrefs, ...patch };
+    setNotifPrefs(next);
+    saveNotificationPrefs(next);
+  }
+
+  async function handleTestTelegram() {
+    setTestingTelegram(true);
+    setTelegramResult(null);
+    try {
+      await api.testTelegram(
+        telegramBotToken.trim() || undefined,
+        telegramChatId.trim() || undefined
+      );
+      setTelegramResult({
+        ok: true,
+        message: '¡Mensaje de prueba enviado a tu Telegram!',
+      });
+    } catch (err) {
+      setTelegramResult({
+        ok: false,
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Error enviando prueba a Telegram',
+      });
+    } finally {
+      setTestingTelegram(false);
+    }
+  }
+
   async function handleTestConnection() {
     setTesting(true);
     setTestResult(null);
@@ -156,6 +229,9 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
           authPassword: authPassword || undefined,
           hiddenInstances,
           instanceOrder: allInstances.map((i) => i.name),
+          telegramBotToken: telegramBotToken.trim() || undefined,
+          telegramChatId: telegramChatId.trim(),
+          alertOnDisconnect,
         });
 
       setSettings(updated);
@@ -164,6 +240,7 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
       setHiddenInstances(updated.hiddenInstances || []);
       setEvolutionApiKey('');
       setAuthPassword('');
+      setTelegramBotToken('');
       await onSettingsSaved();
       setSaveMessage(
         updated.demoMode
@@ -507,7 +584,178 @@ export function SettingsView({ onSettingsSaved }: SettingsViewProps) {
           </article>
         )}
 
-        {/* Card 3: Webhook / Real-Time */}
+        {/* Card 3: Alerts & Notifications */}
+        <article className="settings-card">
+          <div className="settings-card-header">
+            <Bell size={18} color="var(--accent-text)" />
+            <div>
+              <h2>Alertas y Notificaciones</h2>
+              <p>
+                Recibí avisos en este dispositivo cuando entra un mensaje o se
+                cae una línea, y opcionalmente alertas por Telegram desde el
+                servidor aunque tengas la app cerrada.
+              </p>
+            </div>
+          </div>
+
+          <div className="form-field">
+            <label>Notificaciones en este dispositivo (Navegador / PWA)</label>
+            <div className="settings-inline-actions">
+              {notifPermission !== 'granted' ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => void handleEnableBrowserNotifications()}
+                  disabled={notifPermission === 'unsupported'}
+                >
+                  <Bell size={15} />
+                  {notifPermission === 'denied'
+                    ? 'Permiso bloqueado en el navegador'
+                    : notifPermission === 'unsupported'
+                      ? 'No soportado en este navegador'
+                      : 'Activar notificaciones en este dispositivo'}
+                </button>
+              ) : (
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={notifPrefs.enabled}
+                      onChange={(e) =>
+                        updateNotifPrefs({ enabled: e.target.checked })
+                      }
+                    />
+                    <span>Activas</span>
+                  </label>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={notifPrefs.onDisconnect}
+                      disabled={!notifPrefs.enabled}
+                      onChange={(e) =>
+                        updateNotifPrefs({ onDisconnect: e.target.checked })
+                      }
+                    />
+                    <span>Caída de líneas</span>
+                  </label>
+                  <label className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={notifPrefs.onMessage}
+                      disabled={!notifPrefs.enabled}
+                      onChange={(e) =>
+                        updateNotifPrefs({ onMessage: e.target.checked })
+                      }
+                    />
+                    <span>Mensajes nuevos</span>
+                  </label>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() =>
+                      void showBrowserNotification(
+                        'WhatsApp Concentrator',
+                        'Notificación de prueba funcionando correctamente.'
+                      )
+                    }
+                  >
+                    Probar
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="rail-divider" style={{ width: '100%' }} />
+
+          <div className="form-field">
+            <label>Alertas por Telegram (servidor 24/7, opcional)</label>
+            <label className="check-row" style={{ marginBottom: 6 }}>
+              <input
+                type="checkbox"
+                checked={alertOnDisconnect}
+                onChange={(e) => setAlertOnDisconnect(e.target.checked)}
+              />
+              <span>
+                Avisarme por Telegram si alguna línea visible se desconecta o
+                reconecta
+              </span>
+            </label>
+
+            <div className="settings-grid-2">
+              <div className="form-field">
+                <label htmlFor="settings-tg-token">
+                  Bot Token (@BotFather){' '}
+                  {settings?.hasTelegramBotToken && (
+                    <span className="saved-pill">Guardado</span>
+                  )}
+                </label>
+                <div className="input-with-action">
+                  <input
+                    id="settings-tg-token"
+                    className="text-input"
+                    type={showTelegramToken ? 'text' : 'password'}
+                    placeholder={
+                      settings?.hasTelegramBotToken
+                        ? 'Dejá vacío para mantener el actual'
+                        : '123456:ABC-DEF...'
+                    }
+                    value={telegramBotToken}
+                    onChange={(e) => setTelegramBotToken(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setShowTelegramToken((v) => !v)}
+                    title={showTelegramToken ? 'Ocultar' : 'Mostrar'}
+                  >
+                    {showTelegramToken ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="settings-tg-chat">Chat ID de Telegram</label>
+                <input
+                  id="settings-tg-chat"
+                  className="text-input"
+                  type="text"
+                  placeholder="Ej: 123456789"
+                  value={telegramChatId}
+                  onChange={(e) => setTelegramChatId(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div style={{ marginTop: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleTestTelegram()}
+                disabled={
+                  testingTelegram ||
+                  (!telegramChatId.trim() && !settings?.telegramChatId)
+                }
+              >
+                <Send size={14} />
+                {testingTelegram
+                  ? 'Enviando prueba...'
+                  : 'Probar alerta Telegram'}
+              </button>
+            </div>
+
+            {telegramResult && (
+              <div
+                className={telegramResult.ok ? 'success-box' : 'error-box'}
+                style={{ marginTop: 8 }}
+              >
+                <span>{telegramResult.message}</span>
+              </div>
+            )}
+          </div>
+        </article>
+
+        {/* Card 4: Webhook / Real-Time */}
         <article className="settings-card">
           <div className="settings-card-header">
             <Webhook size={18} color="var(--accent-text)" />

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   CheckCheck,
+  MessageSquarePlus,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -14,6 +15,7 @@ import {
   getInitials,
   statusLabel,
 } from '../utils/format';
+import { PullToRefresh } from './PullToRefresh';
 
 interface ChatListProps {
   instance: InstanceSummary;
@@ -21,10 +23,11 @@ interface ChatListProps {
   loading: boolean;
   selectedChatKey: string | null;
   onSelectChat: (chat: ChatSummary) => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
   onOpenQr: (instanceName: string) => void;
   onRestart: (instanceName: string) => Promise<void>;
   onMarkAllRead: (instanceName: string) => Promise<void>;
+  onOpenNewChat: () => void;
 }
 
 export function ChatList({
@@ -37,6 +40,7 @@ export function ChatList({
   onOpenQr,
   onRestart,
   onMarkAllRead,
+  onOpenNewChat,
 }: ChatListProps) {
   const [query, setQuery] = useState('');
   const [onlyUnread, setOnlyUnread] = useState(false);
@@ -68,6 +72,16 @@ export function ChatList({
           </div>
 
           <div className="header-actions">
+            {instance.status === 'open' && (
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={onOpenNewChat}
+                title="Iniciar chat nuevo por número"
+              >
+                <MessageSquarePlus size={17} />
+              </button>
+            )}
             {instance.status !== 'open' && (
               <button
                 type="button"
@@ -99,7 +113,7 @@ export function ChatList({
             <button
               type="button"
               className="icon-btn"
-              onClick={onRefresh}
+              onClick={() => void onRefresh()}
               disabled={loading}
               title="Actualizar chats"
             >
@@ -156,7 +170,7 @@ export function ChatList({
           </button>
         </div>
       ) : (
-        <div className="chat-list-scroll">
+        <PullToRefresh onRefresh={onRefresh} className="chat-list-scroll">
           {loading && chats.length === 0 ? (
             <div className="empty-state">
               <p>Cargando chats...</p>
@@ -215,7 +229,7 @@ export function ChatList({
               );
             })
           )}
-        </div>
+        </PullToRefresh>
       )}
     </aside>
   );

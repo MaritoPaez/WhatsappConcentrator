@@ -63,6 +63,18 @@ settingsRouter.put('/', async (req, res) => {
     if (Array.isArray(body.instanceOrder)) {
       patch.instanceOrder = body.instanceOrder;
     }
+    if (typeof body.telegramBotToken === 'string' && body.telegramBotToken.trim()) {
+      patch.telegramBotToken = body.telegramBotToken;
+    }
+    if (body.clearTelegramToken === true) {
+      patch.telegramBotToken = '';
+    }
+    if (typeof body.telegramChatId === 'string') {
+      patch.telegramChatId = body.telegramChatId;
+    }
+    if (typeof body.alertOnDisconnect === 'boolean') {
+      patch.alertOnDisconnect = body.alertOnDisconnect;
+    }
 
     const updated = settingsStore.update(patch);
 
@@ -90,6 +102,40 @@ settingsRouter.put('/', async (req, res) => {
     res.status(500).json({
       error:
         err instanceof Error ? err.message : 'Error al guardar configuración',
+    });
+  }
+});
+
+settingsRouter.post('/test-telegram', async (req, res) => {
+  try {
+    const providedToken = String(req.body?.telegramBotToken || '').trim();
+    const providedChatId = String(req.body?.telegramChatId || '').trim();
+    const current = settingsStore.get();
+    const botToken = providedToken || current.telegramBotToken;
+    const chatId = providedChatId || current.telegramChatId;
+
+    if (!botToken || !chatId) {
+      res.status(400).json({
+        error: 'Completá el Bot Token y el Chat ID de Telegram para probar.',
+      });
+      return;
+    }
+
+    const { sendTelegramAlert } = await import('../alerts.js');
+    await sendTelegramAlert(
+      botToken,
+      chatId,
+      '✅ <b>WhatsApp Concentrator</b>\n¡Alerta de prueba recibida correctamente! Te avisaremos por acá si alguna línea de WhatsApp se desconecta.'
+    );
+
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({
+      ok: false,
+      error:
+        err instanceof Error
+          ? err.message
+          : 'No se pudo enviar el mensaje de prueba a Telegram',
     });
   }
 });

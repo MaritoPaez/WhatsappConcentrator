@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
-import { CheckCheck, RefreshCw, Search } from 'lucide-react';
+import { CheckCheck, MessageSquarePlus, RefreshCw, Search } from 'lucide-react';
 import type { ChatSummary, InstanceSummary } from '../types';
 import { formatTimeShort, getAvatarColor, getInitials } from '../utils/format';
+import { PullToRefresh } from './PullToRefresh';
 
 interface UnifiedInboxProps {
   chats: ChatSummary[];
@@ -9,7 +10,8 @@ interface UnifiedInboxProps {
   loading: boolean;
   selectedChatKey: string | null;
   onSelectChat: (chat: ChatSummary) => void;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
+  onOpenNewChat: () => void;
 }
 
 export function UnifiedInbox({
@@ -19,6 +21,7 @@ export function UnifiedInbox({
   selectedChatKey,
   onSelectChat,
   onRefresh,
+  onOpenNewChat,
 }: UnifiedInboxProps) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'unread' | 'replies'>('all');
@@ -52,15 +55,25 @@ export function UnifiedInbox({
               Todas las líneas conectadas en un solo lugar
             </div>
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={onRefresh}
-            disabled={loading}
-            title="Actualizar chats"
-          >
-            <RefreshCw size={16} />
-          </button>
+          <div className="header-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={onOpenNewChat}
+              title="Iniciar chat nuevo por número"
+            >
+              <MessageSquarePlus size={17} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => void onRefresh()}
+              disabled={loading}
+              title="Actualizar chats"
+            >
+              <RefreshCw size={16} />
+            </button>
+          </div>
         </div>
 
         <div className="search-box">
@@ -122,7 +135,7 @@ export function UnifiedInbox({
         )}
       </div>
 
-      <div className="chat-list-scroll">
+      <PullToRefresh onRefresh={onRefresh} className="chat-list-scroll">
         {loading && chats.length === 0 ? (
           <div className="empty-state">
             <p>Cargando conversaciones...</p>
@@ -188,7 +201,7 @@ export function UnifiedInbox({
             );
           })
         )}
-      </div>
+      </PullToRefresh>
     </aside>
   );
 }

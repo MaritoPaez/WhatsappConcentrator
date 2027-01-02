@@ -26,13 +26,14 @@ import {
   getAvatarColor,
   getInitials,
 } from '../utils/format';
+import { PullToRefresh } from './PullToRefresh';
 
 interface ChatViewProps {
   chat: ChatSummary;
   messages: ChatMessage[];
   loading: boolean;
   onBackMobile: () => void;
-  onRefreshMessages: () => void;
+  onRefreshMessages: () => Promise<void> | void;
   onMessageSent: (msg: ChatMessage) => void;
 }
 
@@ -333,7 +334,7 @@ export function ChatView({
         </button>
       </header>
 
-      <div className="messages-scroll">
+      <PullToRefresh onRefresh={onRefreshMessages} className="messages-scroll">
         {loading && messages.length === 0 ? (
           <div className="empty-state">
             <p>Cargando conversación...</p>
@@ -385,7 +386,7 @@ export function ChatView({
           })
         )}
         <div ref={bottomRef} />
-      </div>
+      </PullToRefresh>
 
       {error && (
         <div style={{ padding: '0 16px 8px' }}>

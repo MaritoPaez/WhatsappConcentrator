@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Activity,
   MessageSquare,
+  MessageSquarePlus,
   Plus,
   QrCode,
   RefreshCw,
@@ -16,16 +17,18 @@ import {
   getInitials,
   statusLabel,
 } from '../utils/format';
+import { PullToRefresh } from './PullToRefresh';
 
 interface HealthDashboardProps {
   instances: InstanceSummary[];
   health: HealthStats | null;
   refreshing: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void> | void;
   onSelectInstance: (name: string) => void;
   onOpenQr: (name: string) => void;
   onRestartInstance: (name: string) => Promise<void>;
   onOpenNewInstance: () => void;
+  onOpenNewChat: () => void;
   onOpenUnified: () => void;
 }
 
@@ -38,6 +41,7 @@ export function HealthDashboard({
   onOpenQr,
   onRestartInstance,
   onOpenNewInstance,
+  onOpenNewChat,
   onOpenUnified,
 }: HealthDashboardProps) {
   const [busyInstance, setBusyInstance] = useState<string | null>(null);
@@ -52,7 +56,7 @@ export function HealthDashboard({
   }
 
   return (
-    <section className="dashboard-scroll">
+    <PullToRefresh onRefresh={onRefresh} className="dashboard-scroll">
       <div className="dashboard-container">
         <header className="dashboard-header">
           <div>
@@ -64,10 +68,20 @@ export function HealthDashboard({
           </div>
           <div className="header-actions">
             <button
+              id="dashboard-new-chat-btn"
+              type="button"
+              className="btn btn-secondary"
+              onClick={onOpenNewChat}
+              disabled={!instances.some((i) => i.status === 'open')}
+            >
+              <MessageSquarePlus size={15} />
+              Nuevo chat
+            </button>
+            <button
               id="dashboard-refresh-btn"
               type="button"
               className="btn btn-secondary"
-              onClick={onRefresh}
+              onClick={() => void onRefresh()}
               disabled={refreshing}
             >
               <RefreshCw size={15} />
@@ -222,6 +236,6 @@ export function HealthDashboard({
           </div>
         )}
       </div>
-    </section>
+    </PullToRefresh>
   );
 }

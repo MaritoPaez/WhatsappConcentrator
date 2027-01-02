@@ -1462,3 +1462,59 @@
   gap: 2px;
   flex-shrink: 0;
 }
+
+/* =========================
+   Pull To Refresh (PWA)
+   ========================= */
+.ptr-container {
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ptr-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+  opacity: 0;
+  transition: height 0.16s ease, opacity 0.16s ease;
+  flex-shrink: 0;
+}
+
+.ptr-indicator.visible {
+  opacity: 1;
+}
+
+.ptr-indicator.spinning svg {
+  animation: wac-spin 0.85s linear infinite;
+}
+
+@keyframes wac-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.check-row input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}

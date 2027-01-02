@@ -1,17 +1,18 @@
 # WhatsApp Concentrator (Evolution API v2)
 
-Concentrador web multi-línea de WhatsApp open-source para monitorear, auditar y responder manualmente todas tus instancias de **Evolution API v2** desde un solo lugar (PC o celular).
+Concentrador web **open-source y auto-alojable (PWA)** para monitorear, auditar y gestionar múltiples líneas de WhatsApp conectadas a **Evolution API v2** desde una sola interfaz moderna (PC o celular).
+
+Pensado para quienes tienen varias líneas de WhatsApp corriendo automatizaciones (turnos, tickets, recordatorios, cobranzas, soporte) y necesitan verificar en segundos si todas están conectadas, revisar qué enviaron sus sistemas, responder manualmente a clientes o reconectar una línea caída por QR sin entrar a múltiples teléfonos.
 
 ## Características principales
 
-- **Configuración directa desde la interfaz:** pestaña dedicada de **Configuración** para cargar tu `EVOLUTION_API_URL`, `API Key`, `Webhook Secret` y credenciales de acceso sin tener que editar archivos `.env` (con botón **Probar conexión** y recarga en caliente).
-- **Rail lateral multi-línea (estilo Discord/Slack):** todas tus instancias con indicador de estado en vivo (`Conectada`, `Conectando`, `Desconectada`), contador de mensajes sin leer y atajos rápidos (`Ctrl+1` a `Ctrl+9`).
-- **Panel de Salud:** vista global de líneas activas/caídas, última actividad, reinicio rápido y reconexión escaneando el **QR directo desde la web**.
-- **Bandeja Unificada:** agrupá en una sola lista todas las conversaciones de tus líneas conectadas, con filtros de *Sin leer*, *Respuestas de clientes* y por instancia.
-- **Visor de chats completo:** leé lo que enviaron tus sistemas de turnos/tickets y respondé manualmente con **texto, imágenes, documentos o notas de voz**.
-- **Tiempo real + respaldo automático:** soporta **Webhooks de Evolution API v2** y además incluye sincronización automática (polling) por si lo corrés en tu PC local sin exponer puertos.
-- **Login seguro:** acceso protegido por usuario/contraseña con cookies `HttpOnly` firmadas.
-- **Modo Demo integrado:** si todavía no conectaste tu Evolution API, arranca con líneas y chats de ejemplo interactivos para probar todo al instante.
+- **Configuración directa desde la app:** pestaña **Configuración** para cargar tu `EVOLUTION_API_URL`, `Global API Key`, credenciales de acceso y alertas sin tocar archivos `.env` (con **Probar conexión** y recarga en caliente).
+- **Rail lateral multi-línea (estilo Discord/Slack):** todas tus instancias con estado en vivo (`Conectada`, `Conectando`, `Desconectada`), contador de no leídos, atajos `Ctrl+1..9`, y opción para **ocultar y reordenar** instancias arrastrando o con flechas.
+- **Panel de Salud y reconexión por QR:** vista global de líneas activas/caídas, reinicio rápido y generación/escaneo de código QR directo desde el navegador.
+- **Bandeja Unificada + Visor completo:** todas las conversaciones en un solo lugar, envío de **texto, imágenes, videos, documentos y notas de voz**, botón para **iniciar chat nuevo por número**, botón **Marcar todos como leídos** y resolución automática de nombres de contacto (`@lid`) en grupos.
+- **Alertas 24/7:** notificaciones del navegador/PWA (al caer una línea o llegar mensajes nuevos) + **alertas opcionales por Telegram** desde el servidor si una línea se desconecta (incluso con la app cerrada).
+- **Instalable como App móvil (PWA):** soporta instalación en Android/iOS en pantalla completa y **deslizar hacia abajo para actualizar (pull-to-refresh)**.
+- **Modo Demo integrado:** si todavía no conectaste tu Evolution API v2, inicia con líneas y chats de ejemplo interactivos.
 
 ---
 
@@ -25,13 +26,15 @@ cd WhatsappConcentrator
 docker compose up -d --build
 ```
 
-1. Abrí `http://tu-servidor:3001` en el navegador.
+1. Abrí `http://tu-servidor:3001` (o tu subdominio HTTPS con Nginx/Caddy/Traefik).
 2. Ingresá con las credenciales iniciales por defecto: `admin` / `changeme123`.
 3. Entrá a la pestaña **Configuración** (ícono de engranaje en la barra lateral izquierda):
-   - Elegí **Evolution API v2**, pegá tu URL y Global API Key, hacé clic en **Probar conexión** y luego **Guardar y aplicar**.
-   - Cambiá tu usuario y contraseña de acceso en la sección **Acceso al Panel**.
+   - Elegí **Evolution API v2**, pegá tu URL y **Global API Key** (`AUTHENTICATION_API_KEY`), tocá **Probar conexión** y luego **Guardar y aplicar**.
+   - Elegí qué instancias mostrar y en qué orden en **Instancias visibles y orden**.
+   - Cambiá tu usuario y contraseña en **Acceso al Panel**.
+   - *(Opcional)* Activá las notificaciones del navegador y/o cargá tu bot de **Telegram** para recibir alertas si se desconecta una línea.
 
-La configuración se guarda automáticamente en `./data/settings.json` (montado como volumen Docker y excluido de git).
+Toda la configuración se persiste automáticamente en `./data/settings.json` (montado como volumen Docker y excluido de git).
 
 ---
 
@@ -43,24 +46,16 @@ npm run install:all
 npm run dev
 ```
 
-Abrí `http://localhost:5173` en tu navegador. Si preferís usar variables de entorno en vez de la UI, también podés copiar `.env.example` a `.env`.
+Abrí `http://localhost:5173`. Si preferís pre-cargar variables de entorno, también podés copiar `.env.example` a `.env`.
 
 ---
 
-## 3. Webhook opcional para tiempo real instantáneo
+## 3. Webhook opcional (tiempo real instantáneo)
 
-Si desplegás el concentrador en un VPS y querés que los mensajes entrantes, los envíos de tus otras apps y los cambios de conexión aparezcan al instante, copiá la URL desde la pestaña **Configuración** y pegala en el Global Webhook de tu **Evolution API v2**:
+Por defecto el concentrador sincroniza automáticamente cada pocos segundos (polling). Si querés que los mensajes y estados lleguen en milisegundos, podés copiar la URL desde **Configuración → Webhook en Tiempo Real** y configurarla como **Global Webhook** en tu Evolution API v2:
 
 ```text
 https://tu-concentrador.dominio.com/api/webhooks/evolution
 ```
 
-*(O si comparten red Docker interna: `http://whatsapp-concentrator:3001/api/webhooks/evolution`)*
-
-Eventos recomendados en Evolution API v2:
-- `MESSAGES_UPSERT`
-- `MESSAGES_UPDATE`
-- `CONNECTION_UPDATE`
-- `QRCODE_UPDATED`
-- `CHATS_UPSERT`
-- `CHATS_UPDATE`
+Eventos recomendados: `MESSAGES_UPSERT`, `MESSAGES_UPDATE`, `CONNECTION_UPDATE`, `QRCODE_UPDATED`, `CHATS_UPSERT`, `CHATS_UPDATE`.

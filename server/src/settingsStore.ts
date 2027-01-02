@@ -16,6 +16,9 @@ export interface RuntimeSettings {
   authPassword: string;
   hiddenInstances: string[];
   instanceOrder: string[];
+  telegramBotToken: string;
+  telegramChatId: string;
+  alertOnDisconnect: boolean;
 }
 
 export interface PublicSettings {
@@ -28,6 +31,9 @@ export interface PublicSettings {
   usingDefaultPassword: boolean;
   hiddenInstances: string[];
   instanceOrder: string[];
+  hasTelegramBotToken: boolean;
+  telegramChatId: string;
+  alertOnDisconnect: boolean;
 }
 
 const DEFAULT_DATA_DIR = process.env.DATA_DIR
@@ -58,6 +64,9 @@ class SettingsStore {
       authPassword: config.authPassword,
       hiddenInstances: [],
       instanceOrder: [],
+      telegramBotToken: '',
+      telegramChatId: '',
+      alertOnDisconnect: true,
     };
   }
 
@@ -104,6 +113,18 @@ class SettingsStore {
         instanceOrder: Array.isArray(saved.instanceOrder)
           ? saved.instanceOrder.filter((x): x is string => typeof x === 'string')
           : [],
+        telegramBotToken:
+          typeof saved.telegramBotToken === 'string'
+            ? saved.telegramBotToken.trim()
+            : '',
+        telegramChatId:
+          typeof saved.telegramChatId === 'string'
+            ? saved.telegramChatId.trim()
+            : '',
+        alertOnDisconnect:
+          typeof saved.alertOnDisconnect === 'boolean'
+            ? saved.alertOnDisconnect
+            : true,
       };
       if (!merged.evolutionApiUrl) {
         merged.demoMode = true;
@@ -136,6 +157,9 @@ class SettingsStore {
         this.current.authPassword === 'changeme123',
       hiddenInstances: [...this.current.hiddenInstances],
       instanceOrder: [...this.current.instanceOrder],
+      hasTelegramBotToken: Boolean(this.current.telegramBotToken),
+      telegramChatId: this.current.telegramChatId,
+      alertOnDisconnect: this.current.alertOnDisconnect,
     };
   }
 
@@ -184,6 +208,15 @@ class SettingsStore {
             .map((x) => x.trim())
         )
       );
+    }
+    if (typeof patch.telegramBotToken === 'string') {
+      next.telegramBotToken = patch.telegramBotToken.trim();
+    }
+    if (typeof patch.telegramChatId === 'string') {
+      next.telegramChatId = patch.telegramChatId.trim();
+    }
+    if (typeof patch.alertOnDisconnect === 'boolean') {
+      next.alertOnDisconnect = patch.alertOnDisconnect;
     }
 
     // If no Evolution API URL is set, force demo mode so the app remains usable

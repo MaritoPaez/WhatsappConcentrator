@@ -40,6 +40,7 @@ export class ConcentratorService {
     { map: Map<string, string>; fetchedAt: number }
   > = new Map();
   private groupCache: Map<string, number> = new Map();
+  private lastKnownStatuses: Map<string, InstanceSummary['status']> = new Map();
   private lastSyncedAt = 0;
   private pollTimer: NodeJS.Timeout | null = null;
 
@@ -61,6 +62,7 @@ export class ConcentratorService {
   async reloadConfig(): Promise<void> {
     this.instancesCache = [];
     this.chatsCache.clear();
+    this.lastKnownStatuses.clear();
     this.lastSyncedAt = 0;
     this.initProvider();
     this.startPolling();
@@ -83,6 +85,58 @@ export class ConcentratorService {
 
   private emit(event: string, payload: unknown): void {
     this.io?.emit(event, payload);
+  }
+
+  private checkStatusTransitions(visible: InstanceSummary[]): void {
+    const s = settingsStore.get();
+    for (const inst of visible) {
+      const prev = this.lastKnownStatuses.get(inst.name);
+      this.lastKnownStatuses.set(inst.name, inst.status);
+
+      if (!prev || prev === inst.status) continue;
+
+      if (prev === 'open' && inst.status === 'close') {
+        this.emit('instance:alert', {
+          type: 'disconnect',
+          instanceName: inst.name,
+          phoneNumber: inst.phoneNumber,
+          timestamp: Date.now(),
+        });
+
+        if (s.alertOnDisconnect && s.telegramBotToken && s.telegramChatId) {
+          void import('../alerts.js').then(({ sendTelegramAlert }) =>
+            sendTelegramAlert(
+              s.telegramBotToken,
+              s.telegramChatId,
+              `🔴 <b>Línea desconectada</b>\nInstancia: <b>${inst.name}</b>${
+                inst.phoneNumber ? `\nNúmero: ${inst.phoneNumber}` : ''
+              }\nEntrá al concentrador para escanear el QR y reconectarla.`
+            ).catch((e) =>
+              console.error('[Alerts] Error enviando alerta Telegram:', e)
+            )
+          );
+        }
+      } else if (prev === 'close' && inst.status === 'open') {
+        this.emit('instance:alert', {
+          type: 'reconnect',
+          instanceName: inst.name,
+          phoneNumber: inst.phoneNumber,
+          timestamp: Date.now(),
+        });
+
+        if (s.alertOnDisconnect && s.telegramBotToken && s.telegramChatId) {
+          void import('../alerts.js').then(({ sendTelegramAlert }) =>
+            sendTelegramAlert(
+              s.telegramBotToken,
+              s.telegramChatId,
+              `🟢 <b>Línea reconectada</b>\nInstancia: <b>${inst.name}</b>${
+                inst.phoneNumber ? `\nNúmero: ${inst.phoneNumber}` : ''
+              } volvió a estar en línea.`
+            ).catch(() => {})
+          );
+        }
+      }
+    }
   }
 
   private orderAndFilter(
@@ -111,8 +165,10 @@ export class ConcentratorService {
   }
 
   private emitVisibleInstances(): void {
+    const visible = this.orderAndFilter(this.instancesCache, false);
+    this.checkStatusTransitions(visible);
     this.emit('instances:updated', {
-      instances: this.orderAndFilter(this.instancesCache, false),
+      instances: visible,
       health: this.getHealthStats(),
     });
   }

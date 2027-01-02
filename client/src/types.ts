@@ -90,6 +90,9 @@ export interface PublicSettings {
   usingDefaultPassword: boolean;
   hiddenInstances: string[];
   instanceOrder: string[];
+  hasTelegramBotToken: boolean;
+  telegramChatId: string;
+  alertOnDisconnect: boolean;
 }
 
 export interface TestConnectionResult {

@@ -7,10 +7,15 @@ import { ChatView } from './components/ChatView';
 import { HealthDashboard } from './components/HealthDashboard';
 import { InstanceRail, type NavMode } from './components/InstanceRail';
 import { LoginScreen } from './components/LoginScreen';
+import { NewChatModal } from './components/NewChatModal';
 import { NewInstanceModal } from './components/NewInstanceModal';
 import { QrModal } from './components/QrModal';
 import { SettingsView } from './components/SettingsView';
 import { UnifiedInbox } from './components/UnifiedInbox';
+import {
+  getNotificationPrefs,
+  showBrowserNotification,
+} from './utils/notifications';
 import type {
   AuthState,
   ChatMessage,
@@ -48,6 +53,7 @@ export function App() {
     initialQr?: QrCodePayload | null;
   } | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
+  const [showNewChatModal, setShowNewChatModal] = useState(false);
 
   const activeChatRef = useRef<ChatSummary | null>(null);
   activeChatRef.current = activeChat;
@@ -135,15 +141,29 @@ export function App() {
 
     socket.on('message:new', (msg: ChatMessage) => {
       const current = activeChatRef.current;
-      if (
-        current &&
-        current.instanceName === msg.instanceName &&
-        current.remoteJid === msg.remoteJid
-      ) {
+      const isViewingThisChat =
+        Boolean(current) &&
+        current!.instanceName === msg.instanceName &&
+        current!.remoteJid === msg.remoteJid;
+
+      if (isViewingThisChat) {
         setMessages((prev) =>
           prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
         );
       }
+
+      if (!msg.fromMe && (document.hidden || !isViewingThisChat)) {
+        const prefs = getNotificationPrefs();
+        if (prefs.enabled && prefs.onMessage) {
+          const sender = msg.pushName || msg.remoteJid.split('@')[0];
+          void showBrowserNotification(
+            `${msg.instanceName} · ${sender}`,
+            msg.text || `[${msg.type}]`,
+            `msg-${msg.instanceName}-${msg.remoteJid}`
+          );
+        }
+      }
+
       // Refresh chat preview list
       setChats((prev) => {
         const idx = prev.findIndex(
@@ -159,17 +179,38 @@ export function App() {
           lastMessageFromMe: msg.fromMe,
           lastMessageTimestamp: msg.timestamp,
           unreadCount:
-            msg.fromMe ||
-            (current &&
-              current.instanceName === msg.instanceName &&
-              current.remoteJid === msg.remoteJid)
-              ? 0
-              : existing.unreadCount + 1,
+            msg.fromMe || isViewingThisChat ? 0 : existing.unreadCount + 1,
         };
         updated.sort((a, b) => b.lastMessageTimestamp - a.lastMessageTimestamp);
         return updated;
       });
     });
+
+    socket.on(
+      'instance:alert',
+      (alert: {
+        type: 'disconnect' | 'reconnect';
+        instanceName: string;
+        phoneNumber?: string | null;
+      }) => {
+        const prefs = getNotificationPrefs();
+        if (prefs.enabled && prefs.onDisconnect) {
+          const title =
+            alert.type === 'disconnect'
+              ? `🔴 Línea desconectada: ${alert.instanceName}`
+              : `🟢 Línea reconectada: ${alert.instanceName}`;
+          const body =
+            alert.type === 'disconnect'
+              ? 'Abrí WhatsApp Concentrator para escanear el QR.'
+              : 'La instancia volvió a estar conectada.';
+          void showBrowserNotification(
+            title,
+            body,
+            `alert-${alert.instanceName}`
+          );
+        }
+      }
+    );
 
     socket.on(
       'instance:connection',
@@ -371,6 +412,7 @@ export function App() {
               onOpenQr={(name) => setQrModalState({ instanceName: name })}
               onRestartInstance={handleRestartInstance}
               onOpenNewInstance={() => setShowNewModal(true)}
+              onOpenNewChat={() => setShowNewChatModal(true)}
               onOpenUnified={() => {
                 setNavMode('unified');
                 setActiveChat(null);
@@ -385,7 +427,8 @@ export function App() {
                   loading={loadingChats}
                   selectedChatKey={selectedChatKey}
                   onSelectChat={(c) => void handleSelectChat(c)}
-                  onRefresh={() => void loadChatsForCurrentView('unified', null)}
+                  onRefresh={() => loadChatsForCurrentView('unified', null)}
+                  onOpenNewChat={() => setShowNewChatModal(true)}
                 />
               ) : currentInstance ? (
                 <ChatList
@@ -395,11 +438,12 @@ export function App() {
                   selectedChatKey={selectedChatKey}
                   onSelectChat={(c) => void handleSelectChat(c)}
                   onRefresh={() =>
-                    void loadChatsForCurrentView('instance', currentInstance.name)
+                    loadChatsForCurrentView('instance', currentInstance.name)
                   }
                   onOpenQr={(name) => setQrModalState({ instanceName: name })}
                   onRestart={handleRestartInstance}
                   onMarkAllRead={handleMarkAllAsRead}
+                  onOpenNewChat={() => setShowNewChatModal(true)}
                 />
               ) : (
                 <div className="empty-state">
@@ -414,10 +458,10 @@ export function App() {
                   loading={loadingMessages}
                   onBackMobile={() => setActiveChat(null)}
                   onRefreshMessages={() =>
-                    void loadMessages(
+                    loadMessages(
                       activeChat.instanceName,
                       activeChat.remoteJid
-                    )
+                    ).then(() => {})
                   }
                   onMessageSent={handleMessageSent}
                 />
@@ -458,6 +502,21 @@ export function App() {
             setShowNewModal(false);
             setQrModalState({ instanceName, initialQr: qr });
             void loadInstances(true);
+          }}
+        />
+      )}
+
+      {showNewChatModal && (
+        <NewChatModal
+          instances={instances}
+          defaultInstanceName={selectedInstanceName}
+          onClose={() => setShowNewChatModal(false)}
+          onChatOpened={(chat) => {
+            setShowNewChatModal(false);
+            setNavMode('instance');
+            setSelectedInstanceName(chat.instanceName);
+            void loadChatsForCurrentView('instance', chat.instanceName);
+            void handleSelectChat(chat);
           }}
         />
       )}

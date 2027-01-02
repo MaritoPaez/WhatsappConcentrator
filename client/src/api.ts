@@ -174,6 +174,10 @@ export const api = {
     authPassword?: string;
     hiddenInstances?: string[];
     instanceOrder?: string[];
+    telegramBotToken?: string;
+    clearTelegramToken?: boolean;
+    telegramChatId?: string;
+    alertOnDisconnect?: boolean;
   }) =>
     apiFetch<{
       settings: import('./types').PublicSettings;
@@ -188,5 +192,11 @@ export const api = {
     apiFetch<import('./types').TestConnectionResult>('/api/settings/test', {
       method: 'POST',
       body: JSON.stringify({ evolutionApiUrl, evolutionApiKey }),
+    }),
+
+  testTelegram: (telegramBotToken?: string, telegramChatId?: string) =>
+    apiFetch<{ ok: boolean; error?: string }>('/api/settings/test-telegram', {
+      method: 'POST',
+      body: JSON.stringify({ telegramBotToken, telegramChatId }),
     }),
 };
