@@ -161,7 +161,7 @@ export function NewChatModal({
 
             <div className="form-field">
               <label htmlFor="new-chat-phone">Número de WhatsApp</label>
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, width: '100%', minWidth: 0 }}>
                 <input
                   id="new-chat-prefix"
                   className="text-input"
@@ -170,7 +170,12 @@ export function NewChatModal({
                   onChange={(e) => handlePrefixChange(e.target.value)}
                   placeholder="549"
                   title="Prefijo de país (editable, se recuerda automáticamente)"
-                  style={{ width: 78, textAlign: 'center', fontWeight: 600 }}
+                  style={{
+                    width: 72,
+                    flexShrink: 0,
+                    textAlign: 'center',
+                    fontWeight: 600,
+                  }}
                 />
                 <input
                   id="new-chat-phone"
@@ -181,7 +186,7 @@ export function NewChatModal({
                   onChange={(e) => setPhone(e.target.value)}
                   autoFocus
                   required
-                  style={{ flex: 1 }}
+                  style={{ flex: 1, minWidth: 0, width: '100%' }}
                 />
               </div>
               {finalDigits && (
