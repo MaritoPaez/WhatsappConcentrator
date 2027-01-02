@@ -3,11 +3,43 @@ import { MessageSquarePlus, Send, X } from 'lucide-react';
 import { api } from '../api';
 import type { ChatSummary, InstanceSummary } from '../types';
 
+const PREFIX_STORAGE_KEY = 'wac_default_phone_prefix';
+
 interface NewChatModalProps {
   instances: InstanceSummary[];
   defaultInstanceName?: string | null;
   onClose: () => void;
   onChatOpened: (chat: ChatSummary) => void;
+}
+
+function buildFinalDigits(rawPrefix: string, rawPhone: string): string {
+  const trimmed = rawPhone.trim();
+  const phoneDigits = trimmed.replace(/\D/g, '');
+  if (!phoneDigits) return '';
+
+  // If user explicitly entered '+' (international format), trust their full number
+  if (trimmed.startsWith('+')) {
+    return phoneDigits;
+  }
+
+  const prefix = rawPrefix.replace(/\D/g, '');
+  if (!prefix) return phoneDigits;
+
+  // Don't duplicate prefix if user already typed it (e.g., 5491168687206)
+  if (phoneDigits.startsWith(prefix) && phoneDigits.length >= prefix.length + 7) {
+    return phoneDigits;
+  }
+
+  // Handle common Argentine formats like 011... or 5411... when prefix is 549
+  if (prefix === '549') {
+    if (phoneDigits.startsWith('54') && !phoneDigits.startsWith('549') && phoneDigits.length >= 12) {
+      return `549${phoneDigits.slice(2)}`;
+    }
+    const withoutLeadingZero = phoneDigits.replace(/^0+/, '');
+    return `${prefix}${withoutLeadingZero}`;
+  }
+
+  return `${prefix}${phoneDigits.replace(/^0+/, '')}`;
 }
 
 export function NewChatModal({
@@ -24,29 +56,39 @@ export function NewChatModal({
       onlineInstances[0]?.name ||
       ''
   );
+  const [prefix, setPrefix] = useState<string>(
+    () => localStorage.getItem(PREFIX_STORAGE_KEY) || '549'
+  );
   const [phone, setPhone] = useState('');
   const [initialMessage, setInitialMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const finalDigits = buildFinalDigits(prefix, phone);
+
+  function handlePrefixChange(val: string) {
+    const clean = val.replace(/\D/g, '').slice(0, 5);
+    setPrefix(clean);
+    localStorage.setItem(PREFIX_STORAGE_KEY, clean);
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
 
-    const digits = phone.replace(/\D/g, '');
     if (!instanceName) {
       setError('Seleccioná una línea conectada.');
       return;
     }
-    if (digits.length < 8) {
+    if (finalDigits.length < 10) {
       setError(
-        'Ingresá un número válido con código de país (ej: 5491144556677).'
+        'Ingresá un número válido (ej: 1168687206 con prefijo 549, o +5491168687206).'
       );
       return;
     }
 
-    const remoteJid = `${digits}@s.whatsapp.net`;
-    const formattedPhone = `+${digits}`;
+    const remoteJid = `${finalDigits}@s.whatsapp.net`;
+    const formattedPhone = `+${finalDigits}`;
 
     setLoading(true);
     try {
@@ -118,19 +160,35 @@ export function NewChatModal({
             </div>
 
             <div className="form-field">
-              <label htmlFor="new-chat-phone">
-                Número de WhatsApp (con código de país)
-              </label>
-              <input
-                id="new-chat-phone"
-                className="text-input"
-                type="tel"
-                placeholder="Ej: 5491144556677"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                autoFocus
-                required
-              />
+              <label htmlFor="new-chat-phone">Número de WhatsApp</label>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input
+                  id="new-chat-prefix"
+                  className="text-input"
+                  type="tel"
+                  value={prefix}
+                  onChange={(e) => handlePrefixChange(e.target.value)}
+                  placeholder="549"
+                  title="Prefijo de país (editable, se recuerda automáticamente)"
+                  style={{ width: 78, textAlign: 'center', fontWeight: 600 }}
+                />
+                <input
+                  id="new-chat-phone"
+                  className="text-input"
+                  type="tel"
+                  placeholder="Ej: 1168687206"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  autoFocus
+                  required
+                  style={{ flex: 1 }}
+                />
+              </div>
+              {finalDigits && (
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                  Número final: <strong>+{finalDigits}</strong>
+                </div>
+              )}
             </div>
 
             <div className="form-field">
